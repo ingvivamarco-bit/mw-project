@@ -1,0 +1,272 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  deleteTasks,
+  emptyProject,
+  formatCurrency,
+  formatDateIT,
+  formatDuration,
+  indentTasks,
+  insertTask,
+  linkTasks,
+  outdentTasks,
+  sampleProject,
+  schedule,
+  unlinkTasks,
+  type Task,
+} from '../engine';
+import { downloadProject, readProjectFile, useProjectStore } from './store';
+import { TaskTable, TABLE_WIDTH } from './TaskTable';
+import { Gantt, type Zoom } from './Gantt';
+import { ResourceSheet } from './ResourceSheet';
+import { TaskInfoDialog } from './TaskInfoDialog';
+import { ProjectDialog } from './ProjectDialog';
+
+type View = 'gantt' | 'risorse';
+
+/** Data odierna locale in formato ISO. */
+function todayISO(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export default function App() {
+  const { project, apply, undo, redo, canUndo, canRedo } = useProjectStore();
+  const sched = useMemo(() => schedule(project), [project]);
+  const [view, setView] = useState<View>('gantt');
+  const [zoom, setZoom] = useState<Zoom>('giorni');
+  const [showCritical, setShowCritical] = useState(true);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [anchor, setAnchor] = useState<number | null>(null);
+  const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
+  const [infoTask, setInfoTask] = useState<number | null>(null);
+  const [projectDialog, setProjectDialog] = useState(false);
+  const [fileError, setFileError] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  // Righe visibili (i riepiloghi compressi nascondono i discendenti).
+  const rows = useMemo(() => {
+    const out: Task[] = [];
+    let hideBelow: number | null = null;
+    for (const t of project.tasks) {
+      if (hideBelow !== null && t.outlineLevel > hideBelow) continue;
+      hideBelow = null;
+      out.push(t);
+      if (collapsed.has(t.id) && sched.tasks.get(t.id)?.isSummary) hideBelow = t.outlineLevel;
+    }
+    return out;
+  }, [project.tasks, collapsed, sched]);
+
+  const issuesByTask = useMemo(() => {
+    const m = new Map<number, string[]>();
+    for (const i of sched.issues) if (i.taskId !== null) m.set(i.taskId, [...(m.get(i.taskId) ?? []), i.message]);
+    return m;
+  }, [sched]);
+
+  const selectedInOrder = project.tasks.filter((t) => selected.has(t.id)).map((t) => t.id);
+
+  const onSelect = (id: number, e: React.MouseEvent) => {
+    if (e.shiftKey && anchor !== null) {
+      const ids = rows.map((r) => r.id);
+      const [a, b] = [ids.indexOf(anchor), ids.indexOf(id)].sort((x, y) => x - y);
+      setSelected(new Set(ids.slice(a, b + 1)));
+      return;
+    }
+    if (e.ctrlKey || e.metaKey) {
+      const s = new Set(selected);
+      if (s.has(id)) s.delete(id);
+      else s.add(id);
+      setSelected(s);
+    } else setSelected(new Set([id]));
+    setAnchor(id);
+  };
+
+  const addTask = () => {
+    const lastSel = selectedInOrder.length ? project.tasks.findIndex((t) => t.id === selectedInOrder[selectedInOrder.length - 1]) : project.tasks.length - 1;
+    const { project: next, id } = insertTask(project, lastSel);
+    apply(() => next);
+    setSelected(new Set([id]));
+    setAnchor(id);
+  };
+
+  const removeSelected = () => {
+    if (!selectedInOrder.length) return;
+    apply((p) => deleteTasks(p, selectedInOrder));
+    setSelected(new Set());
+  };
+
+  // Scorciatoie da tastiera in stile Project.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement).tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || infoTask !== null || projectDialog) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        undo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redo();
+      } else if (view === 'gantt' && e.key === 'Insert') addTask();
+      else if (view === 'gantt' && e.key === 'Delete') removeSelected();
+      else if (view === 'gantt' && e.altKey && e.shiftKey && e.key === 'ArrowRight') apply((p) => indentTasks(p, selectedInOrder));
+      else if (view === 'gantt' && e.altKey && e.shiftKey && e.key === 'ArrowLeft') apply((p) => outdentTasks(p, selectedInOrder));
+      else if ((e.ctrlKey || e.metaKey) && e.key === 'F2') apply((p) => linkTasks(p, selectedInOrder));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const openFile = async (f: File | undefined) => {
+    if (!f) return;
+    try {
+      const p = await readProjectFile(f);
+      apply(() => p);
+      setSelected(new Set());
+      setCollapsed(new Set());
+      setFileError('');
+    } catch (err) {
+      setFileError(err instanceof SyntaxError ? 'Il file non è un JSON valido' : (err as Error).message);
+    }
+  };
+
+  const totalCost = [...sched.tasks.values()].filter((t) => !t.isSummary).reduce((s, t) => s + t.cost, 0);
+  const globalIssues = sched.issues.filter((i) => i.taskId === null);
+  const hasSel = selectedInOrder.length > 0;
+
+  return (
+    <div className="app">
+      <header className="ribbon">
+        <div className="title-bar">
+          <span className="app-name">MW Project</span>
+          <span className="project-name" onDoubleClick={() => setProjectDialog(true)}>
+            {project.name}
+          </span>
+        </div>
+        <div className="toolbar">
+          <div className="group">
+            <button onClick={() => apply(() => emptyProject(todayISO()))} title="Nuovo progetto vuoto (annullabile con Ctrl+Z)">
+              Nuovo
+            </button>
+            <button onClick={() => fileRef.current?.click()}>Apri…</button>
+            <button onClick={() => downloadProject(project)}>Salva</button>
+            <button onClick={() => apply(() => sampleProject())} title="Carica il progetto di esempio (annullabile con Ctrl+Z)">
+              Esempio
+            </button>
+            <input ref={fileRef} type="file" accept=".json" hidden onChange={(e) => openFile(e.target.files?.[0])} />
+            <span className="group-label">File</span>
+          </div>
+          <div className="group">
+            <button disabled={!canUndo} onClick={undo} title="Annulla (Ctrl+Z)">
+              ↶
+            </button>
+            <button disabled={!canRedo} onClick={redo} title="Ripeti (Ctrl+Y)">
+              ↷
+            </button>
+            <span className="group-label">Modifica</span>
+          </div>
+          {view === 'gantt' && (
+            <>
+              <div className="group">
+                <button onClick={addTask} title="Inserisci attività (Ins)">
+                  + Attività
+                </button>
+                <button disabled={!hasSel} onClick={removeSelected} title="Elimina (Canc)">
+                  Elimina
+                </button>
+                <button disabled={!hasSel} onClick={() => apply((p) => outdentTasks(p, selectedInOrder))} title="Riduci rientro (Alt+Maiusc+←)">
+                  ⇤
+                </button>
+                <button disabled={!hasSel} onClick={() => apply((p) => indentTasks(p, selectedInOrder))} title="Aumenta rientro (Alt+Maiusc+→)">
+                  ⇥
+                </button>
+                <button disabled={selectedInOrder.length < 2} onClick={() => apply((p) => linkTasks(p, selectedInOrder))} title="Collega attività FI (Ctrl+F2)">
+                  🔗 Collega
+                </button>
+                <button disabled={!hasSel} onClick={() => apply((p) => unlinkTasks(p, selectedInOrder))} title="Scollega attività">
+                  Scollega
+                </button>
+                <button disabled={selectedInOrder.length !== 1} onClick={() => setInfoTask(selectedInOrder[0])}>
+                  Informazioni
+                </button>
+                <span className="group-label">Attività</span>
+              </div>
+              <div className="group">
+                <select value={zoom} onChange={(e) => setZoom(e.target.value as Zoom)} title="Scala cronologica">
+                  <option value="giorni">Giorni</option>
+                  <option value="settimane">Settimane</option>
+                  <option value="mesi">Mesi</option>
+                </select>
+                <label className="check">
+                  <input type="checkbox" checked={showCritical} onChange={(e) => setShowCritical(e.target.checked)} /> Attività critiche
+                </label>
+                <span className="group-label">Formato</span>
+              </div>
+            </>
+          )}
+          <div className="group">
+            <button onClick={() => setProjectDialog(true)}>Informazioni progetto</button>
+            <span className="group-label">Progetto</span>
+          </div>
+        </div>
+      </header>
+
+      <div className="main">
+        <nav className="view-bar">
+          <button className={view === 'gantt' ? 'active' : ''} onClick={() => setView('gantt')}>
+            Diagramma di Gantt
+          </button>
+          <button className={view === 'risorse' ? 'active' : ''} onClick={() => setView('risorse')}>
+            Foglio risorse
+          </button>
+        </nav>
+        {view === 'gantt' ? (
+          <div className="split" onMouseDown={(e) => e.target === e.currentTarget && setSelected(new Set())}>
+            <div className="sticky-left" style={{ width: TABLE_WIDTH }}>
+              <TaskTable
+                project={project}
+                sched={sched}
+                rows={rows}
+                selected={selected}
+                collapsed={collapsed}
+                issuesByTask={issuesByTask}
+                onSelect={onSelect}
+                onOpenInfo={setInfoTask}
+                onToggleCollapse={(id) => {
+                  const s = new Set(collapsed);
+                  if (s.has(id)) s.delete(id);
+                  else s.add(id);
+                  setCollapsed(s);
+                }}
+                apply={apply}
+              />
+              {project.tasks.length === 0 && <div className="empty">Nessuna attività. Premi "+ Attività" o il tasto Ins.</div>}
+            </div>
+            <Gantt project={project} sched={sched} rows={rows} selected={selected} zoom={zoom} showCritical={showCritical} onSelect={onSelect} />
+          </div>
+        ) : (
+          <ResourceSheet project={project} sched={sched} apply={apply} />
+        )}
+      </div>
+
+      <footer className="status-bar">
+        <span>Inizio: {formatDateIT(sched.projectStart)}</span>
+        <span>Fine: {formatDateIT(sched.projectFinish)}</span>
+        <span>Durata: {formatDuration(sched.projectDuration)}</span>
+        <span>Attività: {project.tasks.length}</span>
+        <span>Costo: {formatCurrency(totalCost)}</span>
+        {fileError && <span className="warn">⚠ {fileError}</span>}
+        {globalIssues.map((i, k) => (
+          <span key={k} className="warn">
+            ⚠ {i.message}
+          </span>
+        ))}
+        <span className="spacer" />
+        <span className="muted">Salvataggio automatico nel browser</span>
+      </footer>
+
+      {infoTask !== null && project.tasks.some((t) => t.id === infoTask) && (
+        <TaskInfoDialog key={infoTask} project={project} sched={sched} taskId={infoTask} onClose={() => setInfoTask(null)} apply={apply} />
+      )}
+      {projectDialog && <ProjectDialog project={project} onClose={() => setProjectDialog(false)} apply={apply} />}
+    </div>
+  );
+}

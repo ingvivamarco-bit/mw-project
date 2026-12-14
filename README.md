@@ -1,3 +1,49 @@
 # MW Project
 
-Applicazione di pianificazione progetti in stile Microsoft Project.
+Applicazione web per la pianificazione di progetti in stile Microsoft Project, pensata per i cronoprogrammi di cantiere.
+
+## Funzioni
+
+- **Attività e WBS**: struttura ad albero con rientro/riduzione rientro, codici WBS automatici, attività di riepilogo comprimibili.
+- **Durate** in giorni lavorativi (`5g`, `2s` = 10 g, `0` = attività cardine).
+- **Collegamenti** FI, II, FF, IF con ritardo/anticipo, scritti come in Project nella colonna Predecessori (`3;5II+2g;7FF-1g`) o dalla finestra *Informazioni attività*.
+- **Vincoli**: Il più presto possibile, Iniziare non prima del, Finire non prima del, Deve iniziare il. Scrivere una data nella colonna Inizio imposta "Iniziare non prima del", come in Project.
+- **Calendario** lun-ven con festività nazionali italiane (Pasquetta inclusa), giorni non lavorativi personalizzabili (es. ferie di agosto).
+- **Percorso critico** (CPM): passata in avanti e all'indietro, margine totale e libero, evidenziazione delle attività critiche nel Gantt.
+- **Diagramma di Gantt** con scala Giorni / Settimane / Mesi, barre di riepilogo, cardini, avanzamento e frecce dei collegamenti.
+- **Risorse** di lavoro, materiali e di costo: foglio risorse, assegnazioni dalla colonna "Nomi risorse" (`Squadra edile[50%];Calcestruzzo C25/30[40]`), lavoro, costi e segnalazione delle sovrallocazioni.
+- Annulla/Ripeti, salvataggio automatico nel browser, apri/salva su file `.mwp.json`.
+
+### Scorciatoie
+
+| Tasto | Azione |
+|---|---|
+| Ins | Inserisci attività |
+| Canc | Elimina attività selezionate |
+| Alt+Maiusc+→ / ← | Aumenta / riduci rientro |
+| Ctrl+F2 | Collega le attività selezionate (FI) |
+| Ctrl+Z / Ctrl+Y | Annulla / Ripeti |
+| Doppio clic o F2 su una cella | Modifica |
+| Doppio clic sul numero di riga | Informazioni attività |
+
+## Sviluppo
+
+```bash
+npm install
+npm run dev      # avvia l'app su http://localhost:5173
+npm test         # test del motore di calcolo
+npm run build    # verifica dei tipi e build di produzione
+```
+
+## Struttura
+
+- `src/engine/` – motore di calcolo indipendente dall'interfaccia (calendario, WBS, CPM, risorse, operazioni di modifica). È TypeScript puro e testato, riutilizzabile anche in una futura versione desktop.
+- `src/ui/` – interfaccia React (tabella attività, Gantt in SVG, foglio risorse, finestre di dialogo).
+- `tests/` – test Vitest del motore.
+
+## Limiti attuali
+
+- Granularità a giorni interi (niente ore o calendari per singola risorsa).
+- Collegamenti da/verso attività di riepilogo: supportati FI e II verso un riepilogo, FI e FF da un riepilogo.
+- Nessun livellamento automatico delle risorse (le sovrallocazioni vengono solo segnalate).
+- Niente import/export dei file di Microsoft Project (`.mpp`/`.xml`): è il prossimo passo previsto.
