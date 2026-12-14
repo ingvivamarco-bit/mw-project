@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { durationToHours, exportMSPDI, importMSPDI, levelResources, sampleProject, schedule } from '../src/engine';
+import { durationToHours, exportMSPDI, importMSPDI, levelResources, sampleProject, schedule, setBaseline } from '../src/engine';
 
 describe('XML di Microsoft Project (MSPDI)', () => {
   it('durate ISO 8601', () => {
@@ -94,6 +94,19 @@ describe('XML di Microsoft Project (MSPDI)', () => {
     // Formato predefinito di Project: giorni trascorsi (2 gt = 2 × 1440 min × 10 = 28800).
     const elapsed = xml.replace('<LevelingDelay>9600</LevelingDelay><LevelingDelayFormat>7</LevelingDelayFormat>', '<LevelingDelay>28800</LevelingDelay><LevelingDelayFormat>8</LevelingDelayFormat>');
     expect(importMSPDI(elapsed).project.tasks.find((t) => t.id === 3)!.levelingDelay).toBe(2);
+  });
+
+  it('conserva la baseline e scrive i costi in centesimi come Project', () => {
+    const p = sampleProject();
+    p.resources.push({ id: 7, name: 'Oneri sicurezza', type: 'cost', initials: 'OS', group: '', maxUnits: 1, standardRate: 0, costPerUse: 0 });
+    p.tasks[1].assignments.push({ resourceId: 7, units: 1500 });
+    const withBl = setBaseline(p, schedule(p), '2026-12-14');
+    const xml = exportMSPDI(withBl);
+    expect(xml).toContain('<ResourceUID>7</ResourceUID><Cost>150000</Cost>');
+    expect(xml).toContain('<Baseline><Number>0</Number><Start>2027-01-11T08:00:00</Start><Finish>2027-01-13T17:00:00</Finish>');
+    const back = importMSPDI(xml).project;
+    expect(back.tasks[1].assignments.find((a) => a.resourceId === 7)!.units).toBe(1500);
+    expect(back.tasks.map((t) => t.baseline)).toEqual(withBl.tasks.map((t) => t.baseline));
   });
 
   it('rifiuta file che non sono di Project', () => {

@@ -27,6 +27,8 @@ interface Props {
   apply: (fn: (p: Project) => Project | null) => void;
   /** Mostra solo le colonne principali (usato in stampa). */
   compact?: boolean;
+  /** Variazioni rispetto alla baseline; se presenti, aggiunge le colonne della baseline. */
+  variance?: Map<number, { start: number; finish: number } | null>;
 }
 
 export const COLUMNS = [
@@ -42,24 +44,36 @@ export const COLUMNS = [
   { key: 'slack', label: 'Margine tot.', width: 80 },
 ];
 
+/** Colonne mostrate quando il progetto ha una baseline. */
+export const BASELINE_COLUMNS = [
+  { key: 'bfinish', label: 'Fine baseline', width: 96 },
+  { key: 'fvar', label: 'Var. fine', width: 64 },
+];
+
 /** Colonne nascoste nella stampa "solo colonne principali". */
-const SECONDARY = new Set(['preds', 'res', 'pct', 'slack']);
+const SECONDARY = new Set(['preds', 'res', 'pct', 'slack', 'bfinish', 'fvar']);
 
-export function visibleColumns(compact: boolean) {
-  return compact ? COLUMNS.filter((c) => !SECONDARY.has(c.key)) : COLUMNS;
+export function visibleColumns(compact: boolean, baseline = false) {
+  const all = baseline ? [...COLUMNS, ...BASELINE_COLUMNS] : COLUMNS;
+  return compact ? all.filter((c) => !SECONDARY.has(c.key)) : all;
 }
 
-export function tableWidth(compact = false): number {
-  return visibleColumns(compact).reduce((s, c) => s + c.width, 0);
+export function tableWidth(compact = false, baseline = false): number {
+  return visibleColumns(compact, baseline).reduce((s, c) => s + c.width, 0);
 }
 
-export function TaskTable({ project, sched, rows, selected, collapsed, issuesByTask, onSelect, onToggleCollapse, onOpenInfo, apply, compact = false }: Props) {
+function formatVariance(v: number): string {
+  return v === 0 ? '0 g' : `${v > 0 ? '+' : ''}${formatDuration(v)}`;
+}
+
+export function TaskTable({ project, sched, rows, selected, collapsed, issuesByTask, onSelect, onToggleCollapse, onOpenInfo, apply, compact = false, variance }: Props) {
   const rowOf = (id: number) => sched.tasks.get(id)?.row;
-  const columns = visibleColumns(compact);
+  const baseline = !!variance;
+  const columns = visibleColumns(compact, baseline);
   const gridTemplate = columns.map((c) => `${c.width}px`).join(' ');
 
   return (
-    <div className={`task-table ${compact ? 'compact' : ''}`} style={{ width: tableWidth(compact) }}>
+    <div className={`task-table ${compact ? 'compact' : ''}`} style={{ width: tableWidth(compact, baseline) }}>
       <div className="thead" style={{ gridTemplateColumns: gridTemplate }}>
         {columns.map((c) => (
           <div key={c.key} className="th">
@@ -168,6 +182,16 @@ export function TaskTable({ project, sched, rows, selected, collapsed, issuesByT
               }
             />
             <EditableCell value={formatDuration(st.totalSlack)} align="right" />
+            {baseline && <EditableCell value={t.baseline ? formatDateIT(t.baseline.finish) : ''} />}
+            {baseline &&
+              (() => {
+                const v = variance.get(t.id);
+                return (
+                  <div className={`cell readonly right ${v && v.finish > 0 ? 'late' : v && v.finish < 0 ? 'early' : ''}`} title="Variazione fine rispetto alla baseline (giorni lavorativi)">
+                    {v ? formatVariance(v.finish) : ''}
+                  </div>
+                );
+              })()}
           </div>
         );
       })}

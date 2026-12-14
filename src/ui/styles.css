@@ -8,6 +8,7 @@
   --progress: #1f3d5c;
   --link: #4a6f99;
   --leveling: #2a9d8f;
+  --baseline: #9aa3ad;
   --grid: #d8d8d8;
   --nonworking: #f0f0f0;
   --row-selected: #e3eefa;
@@ -151,3 +152,6 @@ select, input { font: inherit; }
 .usage .toggle { border: none; background: none; width: 18px; padding: 0; cursor: pointer; }
 .usage .hint { margin: 10px; color: #666; font-size: 12px; }
 .status-bar .notice { color: #1d6b3a; cursor: pointer; }
+.cell.right { text-align: right; }
+.cell.late { color: #b00; }
+.cell.early { color: #1d6b3a; }
