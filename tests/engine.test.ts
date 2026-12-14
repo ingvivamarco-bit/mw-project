@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  setBaseline,
+  clearBaseline,
+  hasBaseline,
+  baselineVariance,
+  projectFinishVariance,
+  updateTask,
   levelResources,
   clearLeveling,
   resourceUsageDetail,
@@ -294,5 +300,23 @@ describe('livellamento risorse', () => {
     const { unresolved } = levelResources(p);
     expect(unresolved.length).toBe(1);
     expect(unresolved[0]).toContain('Getto');
+  });
+});
+
+describe('baseline', () => {
+  it('salva il piano e calcola le variazioni', () => {
+    const p = setBaseline(sampleProject(), schedule(sampleProject()), '2026-12-14');
+    expect(hasBaseline(p)).toBe(true);
+    expect(p.tasks[1].baseline).toEqual({ start: '2027-01-11', finish: '2027-01-13', duration: 3, work: 24, cost: 2880 });
+    // Lo scavo dura 2 giorni in più: slittano le attività successive e la fine progetto.
+    const late = updateTask(p, 5, { duration: 7 });
+    const s = schedule(late);
+    const v = baselineVariance(late, s);
+    expect(v.get(5)).toEqual({ start: 0, finish: 2 });
+    expect(v.get(13)).toEqual({ start: 2, finish: 2 });
+    expect(projectFinishVariance(late, s)).toBe(2);
+    const cleared = clearBaseline(late);
+    expect(hasBaseline(cleared)).toBe(false);
+    expect(cleared.baselineSavedOn).toBeUndefined();
   });
 });

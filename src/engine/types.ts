@@ -46,6 +46,19 @@ export interface Task {
   notes?: string;
   /** Ritardo di livellamento in giorni lavorativi (come "Ritardo livellamento" di Project). */
   levelingDelay?: number;
+  /** Piano di riferimento (baseline) salvato con "Imposta baseline". */
+  baseline?: TaskBaseline;
+}
+
+export interface TaskBaseline {
+  /** Date ISO di inizio e fine (inclusiva). */
+  start: string;
+  finish: string;
+  /** Durata in giorni lavorativi. */
+  duration: number;
+  /** Lavoro (ore) e costo. */
+  work: number;
+  cost: number;
 }
 
 export type ResourceType = 'work' | 'material' | 'cost';
@@ -84,6 +97,8 @@ export interface Project {
   /** Attività nell'ordine di visualizzazione (struttura ad albero tramite outlineLevel). */
   tasks: Task[];
   resources: Resource[];
+  /** Data in cui è stata salvata la baseline (ISO). */
+  baselineSavedOn?: string;
 }
 
 /** Risultato del calcolo per una singola attività. */

@@ -180,6 +180,14 @@ export function exportMSPDI(project: Project): string {
           `${tag('LinkLag', d.lag * minutesPerDay * 10)}${tag('LagFormat', FORMAT_DAYS)}</PredecessorLink>`,
       );
     }
+    if (t.baseline) {
+      const b = t.baseline;
+      parts.push(
+        `<Baseline>${tag('Number', 0)}${tag('Start', `${b.start}T08:00:00`)}${tag('Finish', `${b.finish}T${b.duration === 0 ? '08:00:00' : eod}`)}` +
+          `${tag('Duration', hoursToDuration(b.duration * hours))}${tag('DurationFormat', FORMAT_DAYS)}${tag('Work', hoursToDuration(b.work))}` +
+          `${tag('Cost', Math.round(b.cost * 100))}</Baseline>`,
+      );
+    }
     push(`<Task>${parts.join('')}</Task>`);
   }
   push('</Tasks>');
@@ -212,7 +220,7 @@ export function exportMSPDI(project: Project): string {
       const r = resById.get(a.resourceId);
       if (!r) continue;
       const parts = [tag('UID', uid++), tag('TaskUID', t.id), tag('ResourceUID', r.id)];
-      if (r.type === 'cost') parts.push(tag('Cost', a.units));
+      if (r.type === 'cost') parts.push(tag('Cost', Math.round(a.units * 100)));
       parts.push(tag('Finish', `${st.finishDate}T${eod}`), tag('Start', `${st.startDate}T08:00:00`), tag('Units', r.type === 'cost' ? 1 : a.units));
       // Per i materiali a consumo fisso Project memorizza la quantità come Work in "ore":
       // senza, interpreta Units come consumo orario e moltiplica per la durata.
@@ -377,6 +385,17 @@ export function importMSPDI(xml: string): ImportResult {
     const elapsed = delayFormat % 2 === 0 && delayFormat >= 4 && delayFormat <= 14;
     const delay = Math.round(num(t.LevelingDelay) / 10 / (elapsed ? 1440 : minutesPerDay));
     if (delay > 0 && !isSummary) task.levelingDelay = delay;
+    // Baseline principale (Number 0); i costi in MSPDI sono in centesimi.
+    const bl = arr(t.Baseline).find((b) => num(b.Number, 0) === 0);
+    if (bl && datePart(bl.Start) && datePart(bl.Finish)) {
+      task.baseline = {
+        start: datePart(bl.Start),
+        finish: datePart(bl.Finish),
+        duration: Math.round(durationToHours(str(bl.Duration)) / hoursPerDay),
+        work: durationToHours(str(bl.Work)),
+        cost: num(bl.Cost) / 100,
+      };
+    }
     return task;
   });
   if (manual) warnings.push(`${manual} attività a programmazione manuale importate come automatiche`);
@@ -414,7 +433,7 @@ export function importMSPDI(xml: string): ImportResult {
     const rid = resUid.get(str(a.ResourceUID));
     if (!t || rid === undefined) continue;
     const r = resById.get(rid)!;
-    const units = r.type === 'cost' ? num(a.Cost) : num(a.Units, 1);
+    const units = r.type === 'cost' ? num(a.Cost) / 100 : num(a.Units, 1);
     t.assignments.push({ resourceId: rid, units });
   }
 

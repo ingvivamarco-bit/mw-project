@@ -13,6 +13,8 @@ interface Props {
   selected: Set<number>;
   zoom: Zoom;
   showCritical: boolean;
+  /** Disegna le barre della baseline sotto quelle attuali. */
+  showBaseline?: boolean;
   onSelect: (id: number, e: React.MouseEvent) => void;
 }
 
@@ -22,7 +24,7 @@ function daysBetween(a: string, b: string): number {
   return Math.round((parseISO(b).getTime() - parseISO(a).getTime()) / 86400000);
 }
 
-export function Gantt({ project, sched, rows, selected, zoom, showCritical, onSelect }: Props) {
+export function Gantt({ project, sched, rows, selected, zoom, showCritical, showBaseline = false, onSelect }: Props) {
   const dayW = DAY_WIDTH[zoom];
   const cal = useMemo(() => new WorkCalendar(project.calendar, project.start), [project.calendar, project.start]);
 
@@ -131,6 +133,26 @@ export function Gantt({ project, sched, rows, selected, zoom, showCritical, onSe
           }),
         )}
 
+        {/* Barre della baseline (sotto le barre attuali, come nel Gantt verifica di Project) */}
+        {showBaseline &&
+          rows.map((t, i) => {
+            const b = t.baseline;
+            if (!b) return null;
+            const y = i * ROW_HEIGHT;
+            if (b.duration === 0) {
+              const cx = x(b.start) + dayW / 2;
+              const cy = y + ROW_HEIGHT - 6;
+              return <path key={`b${t.id}`} d={`M${cx},${cy - 4} L${cx + 4},${cy} L${cx},${cy + 4} L${cx - 4},${cy} Z`} fill="var(--baseline)" />;
+            }
+            const bx0 = x(b.start);
+            const bx1 = x(b.finish) + dayW;
+            return (
+              <rect key={`b${t.id}`} x={bx0} y={y + ROW_HEIGHT - 8} width={Math.max(2, bx1 - bx0)} height={4} fill="var(--baseline)">
+                <title>{`Baseline: ${formatDateIT(b.start)} → ${formatDateIT(b.finish)} (${formatDuration(b.duration)})`}</title>
+              </rect>
+            );
+          })}
+
         {/* Barre */}
         {rows.map((t, i) => {
           const st = sched.tasks.get(t.id)!;
@@ -143,7 +165,11 @@ export function Gantt({ project, sched, rows, selected, zoom, showCritical, onSe
               <g key={t.id} onMouseDown={(e) => onSelect(t.id, e)}>
                 <title>{tip}</title>
                 <path
-                  d={`M${x0},${y + 8} H${x1} V${y + 18} L${x1 - 5},${y + 13} H${x0 + 5} L${x0},${y + 18} Z`}
+                  d={
+                    showBaseline
+                      ? `M${x0},${y + 5} H${x1} V${y + 15} L${x1 - 5},${y + 10} H${x0 + 5} L${x0},${y + 15} Z`
+                      : `M${x0},${y + 8} H${x1} V${y + 18} L${x1 - 5},${y + 13} H${x0 + 5} L${x0},${y + 18} Z`
+                  }
                   fill={showCritical && st.critical ? 'var(--critical)' : 'var(--summary)'}
                 />
               </g>
@@ -151,7 +177,7 @@ export function Gantt({ project, sched, rows, selected, zoom, showCritical, onSe
           }
           if (st.isMilestone) {
             const cx = st.duration === 0 ? x(st.startDate) + dayW / 2 : x1;
-            const cy = y + ROW_HEIGHT / 2;
+            const cy = y + ROW_HEIGHT / 2 - (showBaseline && t.baseline ? 3 : 0);
             return (
               <g key={t.id} onMouseDown={(e) => onSelect(t.id, e)}>
                 <title>{tip}</title>
@@ -169,8 +195,8 @@ export function Gantt({ project, sched, rows, selected, zoom, showCritical, onSe
             <g key={t.id} onMouseDown={(e) => onSelect(t.id, e)}>
               <title>{st.levelingDelay > 0 ? `${tip}\nRitardo livellamento: ${formatDuration(st.levelingDelay)}` : tip}</title>
               {preX !== null && <line x1={preX} x2={x0} y1={y + ROW_HEIGHT / 2} y2={y + ROW_HEIGHT / 2} stroke="var(--leveling)" strokeWidth={1.5} />}
-              <rect x={x0} y={y + 6} width={w} height={ROW_HEIGHT - 12} rx={2} fill={barColor(st.critical)} />
-              {st.percentComplete > 0 && <rect x={x0} y={y + 11} width={(w * st.percentComplete) / 100} height={4} fill="var(--progress)" />}
+              <rect x={x0} y={y + (showBaseline ? 4 : 6)} width={w} height={ROW_HEIGHT - (showBaseline ? 14 : 12)} rx={2} fill={barColor(st.critical)} />
+              {st.percentComplete > 0 && <rect x={x0} y={y + (showBaseline ? 8 : 11)} width={(w * st.percentComplete) / 100} height={4} fill="var(--progress)" />}
               {zoom !== 'mesi' && (
                 <text x={x1 + 4} y={y + ROW_HEIGHT / 2 + 4} className="bar-label">
                   {project.resources.length && t.assignments.length

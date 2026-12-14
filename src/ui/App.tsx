@@ -14,6 +14,11 @@ import {
   exportMSPDI,
   importMSPDI,
   levelResources,
+  setBaseline,
+  clearBaseline,
+  hasBaseline,
+  baselineVariance,
+  projectFinishVariance,
   clearLeveling,
   unlinkTasks,
   type Task,
@@ -117,7 +122,7 @@ export default function App() {
     // Attende che la tabella sia ridisegnata con le colonne scelte prima di misurare.
     setTimeout(async () => {
       const gantt = document.querySelector('.gantt-body');
-      const width = tableWidth(opts.compact) + (gantt ? Number(gantt.getAttribute('width')) : 0);
+      const width = tableWidth(opts.compact, withBaseline) + (gantt ? Number(gantt.getAttribute('width')) : 0);
       const restore = preparePrint(opts, width);
       const done = () => {
         restore();
@@ -210,6 +215,10 @@ export default function App() {
       setFileError(err instanceof SyntaxError ? 'Il file non è un JSON valido' : (err as Error).message);
     }
   };
+
+  const withBaseline = hasBaseline(project);
+  const variance = useMemo(() => (withBaseline ? baselineVariance(project, sched) : undefined), [withBaseline, project, sched]);
+  const finishVar = withBaseline ? projectFinishVariance(project, sched) : null;
 
   const totalCost = [...sched.tasks.values()].filter((t) => !t.isSummary).reduce((s, t) => s + t.cost, 0);
   const globalIssues = sched.issues.filter((i) => i.taskId === null);
@@ -319,6 +328,27 @@ export default function App() {
                 <span className="group-label">Attività</span>
               </div>
               <div className="group">
+                <button
+                  onClick={() => {
+                    apply((p) => setBaseline(p, sched, todayISO()));
+                    setNotice(`Baseline ${withBaseline ? 'aggiornata' : 'impostata'} al ${formatDateIT(todayISO())}`);
+                  }}
+                  title="Salva le date attuali come piano di riferimento (annullabile con Ctrl+Z)"
+                >
+                  {withBaseline ? 'Aggiorna baseline' : 'Imposta baseline'}
+                </button>
+                <button
+                  disabled={!withBaseline}
+                  onClick={() => {
+                    apply((p) => clearBaseline(p));
+                    setNotice('Baseline cancellata');
+                  }}
+                >
+                  Cancella baseline
+                </button>
+                <span className="group-label">Baseline</span>
+              </div>
+              <div className="group">
                 <select value={zoom} onChange={(e) => setZoom(e.target.value as Zoom)} title="Scala cronologica">
                   <option value="giorni">Giorni</option>
                   <option value="settimane">Settimane</option>
@@ -394,7 +424,7 @@ export default function App() {
         </nav>
         {view === 'gantt' ? (
           <div className="split" onMouseDown={(e) => e.target === e.currentTarget && setSelected(new Set())}>
-            <div className="sticky-left" style={{ width: tableWidth(printCompact) }}>
+            <div className="sticky-left" style={{ width: tableWidth(printCompact, withBaseline) }}>
               <TaskTable
                 project={project}
                 sched={sched}
@@ -412,10 +442,11 @@ export default function App() {
                 }}
                 apply={apply}
                 compact={printCompact}
+                variance={variance}
               />
               {project.tasks.length === 0 && <div className="empty">Nessuna attività. Premi "+ Attività" o il tasto Ins.</div>}
             </div>
-            <Gantt project={project} sched={sched} rows={rows} selected={selected} zoom={zoom} showCritical={showCritical} onSelect={onSelect} />
+            <Gantt project={project} sched={sched} rows={rows} selected={selected} zoom={zoom} showCritical={showCritical} showBaseline={withBaseline} onSelect={onSelect} />
           </div>
         ) : view === 'risorse' ? (
           <ResourceSheet project={project} sched={sched} apply={apply} />
@@ -428,6 +459,11 @@ export default function App() {
         <span>Inizio: {formatDateIT(sched.projectStart)}</span>
         <span>Fine: {formatDateIT(sched.projectFinish)}</span>
         <span>Durata: {formatDuration(sched.projectDuration)}</span>
+        {finishVar !== null && (
+          <span className={finishVar > 0 ? 'warn' : ''} title={project.baselineSavedOn ? `Baseline del ${formatDateIT(project.baselineSavedOn)}` : undefined}>
+            Rispetto alla baseline: {finishVar > 0 ? `+${finishVar} g` : finishVar < 0 ? `${finishVar} g` : 'in linea'}
+          </span>
+        )}
         <span>Attività: {project.tasks.length}</span>
         <span>Costo: {formatCurrency(totalCost)}</span>
         {fileError && <span className="warn">⚠ {fileError}</span>}
