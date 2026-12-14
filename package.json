@@ -9,18 +9,48 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
-  },
-  "dependencies": {
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "typecheck": "tsc --noEmit",
+    "desktop": "vite build && electron .",
+    "dist:win": "vite build && electron-builder --win nsis"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "~5.9",
     "vite": "^8.4.3",
     "vitest": "^5.1.2"
+  },
+  "main": "electron/main.cjs",
+  "author": "Marco Viva",
+  "build": {
+    "appId": "it.mwproject.app",
+    "productName": "MW Project",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**",
+      "electron/**",
+      "build/icon.png"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "MW Project",
+      "artifactName": "MW-Project-Setup-${version}.exe"
+    }
   }
 }

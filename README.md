@@ -35,10 +35,23 @@ npm test         # test del motore di calcolo
 npm run build    # verifica dei tipi e build di produzione
 ```
 
+## Versione desktop (Windows)
+
+L'app gira anche come programma desktop con Electron: "Salva" apre la normale finestra *Salva con nome* e il salvataggio automatico resta sul PC.
+
+```bash
+npm run desktop     # avvia la versione desktop
+npm run dist:win    # crea l'installer in release/MW-Project-Setup-<versione>.exe
+```
+
+L'installer viene compilato anche da GitHub Actions (workflow *Installer Windows*) e si scarica dagli artefatti dell'esecuzione. Si installa per l'utente corrente, senza diritti di amministratore, con icona sul desktop e nel menu Start. Non essendo firmato, al primo avvio Windows SmartScreen chiede conferma (*Ulteriori informazioni* → *Esegui comunque*).
+
 ## Struttura
 
 - `src/engine/` – motore di calcolo indipendente dall'interfaccia (calendario, WBS, CPM, risorse, operazioni di modifica). È TypeScript puro e testato, riutilizzabile anche in una futura versione desktop.
 - `src/ui/` – interfaccia React (tabella attività, Gantt in SVG, foglio risorse, finestre di dialogo).
+- `electron/` – avvio della versione desktop.
+- `build/` – icona dell'applicazione.
 - `tests/` – test Vitest del motore.
 
 ## Limiti attuali
