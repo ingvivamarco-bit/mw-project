@@ -11,10 +11,12 @@ import {
   outdentTasks,
   sampleProject,
   schedule,
+  exportMSPDI,
+  importMSPDI,
   unlinkTasks,
   type Task,
 } from '../engine';
-import { downloadProject, projectFileName, readProjectFile, useProjectStore } from './store';
+import { downloadProject, projectFileName, readProjectFile, saveTextFile, useProjectStore } from './store';
 import { TaskTable, tableWidth } from './TaskTable';
 import { PrintDialog } from './PrintDialog';
 import { preparePrint, type PrintOptions } from './print';
@@ -47,6 +49,8 @@ export default function App() {
   const [printDialog, setPrintDialog] = useState(false);
   const [printCompact, setPrintCompact] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const xmlRef = useRef<HTMLInputElement>(null);
+  const [importReport, setImportReport] = useState<{ name: string; tasks: number; resources: number; warnings: string[] } | null>(null);
 
   // Righe visibili (i riepiloghi compressi nascondono i discendenti).
   const rows = useMemo(() => {
@@ -131,6 +135,31 @@ export default function App() {
     }, 100);
   };
 
+  const importXml = async (f: File | undefined) => {
+    if (!f) return;
+    try {
+      const { project: p, warnings } = importMSPDI(await f.text());
+      apply(() => p);
+      setSelected(new Set());
+      setCollapsed(new Set());
+      setFileError('');
+      setImportReport({ name: f.name, tasks: p.tasks.length, resources: p.resources.length, warnings });
+    } catch (err) {
+      setFileError((err as Error).message);
+    }
+  };
+
+  const exportXml = async () => {
+    try {
+      const name = projectFileName(project).replace(/\.mwp\.json$/, '.xml');
+      const path = await saveTextFile(name, exportMSPDI(project), 'XML di Microsoft Project', 'xml', 'application/xml');
+      if (path) setSavedTo(path);
+      setFileError('');
+    } catch (err) {
+      setFileError(`Esportazione non riuscita: ${(err as Error).message}`);
+    }
+  };
+
   const removeSelected = () => {
     if (!selectedInOrder.length) return;
     apply((p) => deleteTasks(p, selectedInOrder));
@@ -141,7 +170,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement).tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || infoTask !== null || projectDialog || printDialog) return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || infoTask !== null || projectDialog || printDialog || importReport) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
         e.preventDefault();
         setView('gantt');
@@ -212,7 +241,32 @@ export default function App() {
             <button onClick={() => apply(() => sampleProject())} title="Carica il progetto di esempio (annullabile con Ctrl+Z)">
               Esempio
             </button>
-            <input ref={fileRef} type="file" accept=".json" hidden onChange={(e) => openFile(e.target.files?.[0])} />
+            <button onClick={() => xmlRef.current?.click()} title="Apre un file salvato da Microsoft Project come Formato XML (*.xml)">
+              Importa da Project…
+            </button>
+            <button onClick={exportXml} title="Salva in Formato XML, apribile con Microsoft Project">
+              Esporta per Project
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".json"
+              hidden
+              onChange={(e) => {
+                openFile(e.target.files?.[0]);
+                e.target.value = '';
+              }}
+            />
+            <input
+              ref={xmlRef}
+              type="file"
+              accept=".xml"
+              hidden
+              onChange={(e) => {
+                importXml(e.target.files?.[0]);
+                e.target.value = '';
+              }}
+            />
             <span className="group-label">File</span>
           </div>
           <div className="group">
@@ -334,6 +388,36 @@ export default function App() {
 
       {infoTask !== null && project.tasks.some((t) => t.id === infoTask) && (
         <TaskInfoDialog key={infoTask} project={project} sched={sched} taskId={infoTask} onClose={() => setInfoTask(null)} apply={apply} />
+      )}
+      {importReport && (
+        <div className="modal-backdrop" onMouseDown={() => setImportReport(null)}>
+          <div className="modal" style={{ width: 520 }} onMouseDown={(e) => e.stopPropagation()}>
+            <div className="modal-title">Importazione da Microsoft Project</div>
+            <div className="tab-body" style={{ minHeight: 0 }}>
+              <p>
+                Importato <strong>{importReport.name}</strong>: {importReport.tasks} attività e {importReport.resources} risorse. Con Ctrl+Z torni al progetto
+                precedente.
+              </p>
+              {importReport.warnings.length > 0 ? (
+                <>
+                  <p>Da controllare:</p>
+                  <ul className="import-warnings">
+                    {importReport.warnings.map((w, i) => (
+                      <li key={i}>{w}</li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <p>Nessuna semplificazione necessaria.</p>
+              )}
+            </div>
+            <div className="modal-actions">
+              <button className="primary" onClick={() => setImportReport(null)}>
+                OK
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       {printDialog && <PrintDialog canExportPdf={!!window.mwDesktop?.exportPdf} onPrint={runPrint} onClose={() => setPrintDialog(false)} />}
       {projectDialog && <ProjectDialog project={project} onClose={() => setProjectDialog(false)} apply={apply} />}

@@ -40,6 +40,19 @@ ipcMain.handle('mw:save-project', async (event, suggestedName, content) => {
   return filePath;
 });
 
+// Salvataggio di altri file di testo (es. XML di Microsoft Project).
+ipcMain.handle('mw:save-text-file', async (event, suggestedName, content, filterName, extension) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  const { canceled, filePath } = await dialog.showSaveDialog(win, {
+    title: 'Esporta',
+    defaultPath: path.join(app.getPath('documents'), String(suggestedName)),
+    filters: [{ name: String(filterName), extensions: [String(extension)] }],
+  });
+  if (canceled || !filePath) return null;
+  await fs.writeFile(filePath, String(content), 'utf8');
+  return filePath;
+});
+
 // Esportazione PDF della pagina con le regole di stampa (@page, zoom) già applicate.
 ipcMain.handle('mw:export-pdf', async (event, suggestedName) => {
   const win = BrowserWindow.fromWebContents(event.sender);

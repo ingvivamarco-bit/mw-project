@@ -13,6 +13,7 @@ Applicazione web per la pianificazione di progetti in stile Microsoft Project, p
 - **Diagramma di Gantt** con scala Giorni / Settimane / Mesi, barre di riepilogo, cardini, avanzamento e frecce dei collegamenti.
 - **Risorse** di lavoro, materiali e di costo: foglio risorse, assegnazioni dalla colonna "Nomi risorse" (`Squadra edile[50%];Calcestruzzo C25/30[40]`), lavoro, costi e segnalazione delle sovrallocazioni.
 - Annulla/Ripeti, salvataggio automatico nel browser, apri/salva su file `.mwp.json`.
+- **Import/export XML di Microsoft Project** (formato MSPDI, *File → Salva con nome → Formato XML* in Project): attività, WBS, durate, collegamenti con ritardo, vincoli, calendario con festività, risorse e assegnazioni. Le funzioni che MW Project non gestisce (attività manuali, altri vincoli, ritardi in % o trascorsi) vengono segnalate all'importazione. Provato con Project Professional: il file torna indietro identico.
 - **Stampa** del Gantt in A4 o A3 orizzontale, adattata alla larghezza della pagina, con intestazione del progetto; nella versione desktop anche **Salva PDF**.
 
 ### Scorciatoie
@@ -53,7 +54,7 @@ L'installer viene compilato anche da GitHub Actions (workflow *Installer Windows
 
 - `src/engine/` – motore di calcolo indipendente dall'interfaccia (calendario, WBS, CPM, risorse, operazioni di modifica). È TypeScript puro e testato, riutilizzabile anche in una futura versione desktop.
 - `src/ui/` – interfaccia React (tabella attività, Gantt in SVG, foglio risorse, finestre di dialogo).
-- `electron/` – avvio della versione desktop e salvataggio su file (`preload.cjs` espone solo `saveProject`).
+- `electron/` – avvio della versione desktop e salvataggio su file (`preload.cjs` espone `saveProject`, `saveTextFile` ed `exportPdf`).
 - `build/` – icona dell'applicazione.
 - `tests/` – test Vitest del motore.
 
@@ -62,4 +63,4 @@ L'installer viene compilato anche da GitHub Actions (workflow *Installer Windows
 - Granularità a giorni interi (niente ore o calendari per singola risorsa).
 - Collegamenti da/verso attività di riepilogo: supportati FI e II verso un riepilogo, FI e FF da un riepilogo.
 - Nessun livellamento automatico delle risorse (le sovrallocazioni vengono solo segnalate).
-- Niente import/export dei file di Microsoft Project (`.mpp`/`.xml`): è il prossimo passo previsto.
+- I file `.mpp` non si aprono direttamente: da Project salvarli prima in formato XML.

@@ -36,6 +36,7 @@ declare global {
     mwDesktop?: {
       saveProject: (suggestedName: string, content: string) => Promise<string | null>;
       exportPdf?: (suggestedName: string) => Promise<string | null>;
+      saveTextFile?: (suggestedName: string, content: string, filterName: string, extension: string) => Promise<string | null>;
     };
   }
 }
