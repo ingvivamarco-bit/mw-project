@@ -163,9 +163,12 @@ export function Gantt({ project, sched, rows, selected, zoom, showCritical, onSe
             );
           }
           const w = Math.max(2, x1 - x0);
+          // Come in Project: una linea sottile dall'inizio prima del livellamento.
+          const preX = st.levelingDelay > 0 ? x(cal.dateOf(st.earlyStart - st.levelingDelay)) : null;
           return (
             <g key={t.id} onMouseDown={(e) => onSelect(t.id, e)}>
-              <title>{tip}</title>
+              <title>{st.levelingDelay > 0 ? `${tip}\nRitardo livellamento: ${formatDuration(st.levelingDelay)}` : tip}</title>
+              {preX !== null && <line x1={preX} x2={x0} y1={y + ROW_HEIGHT / 2} y2={y + ROW_HEIGHT / 2} stroke="var(--leveling)" strokeWidth={1.5} />}
               <rect x={x0} y={y + 6} width={w} height={ROW_HEIGHT - 12} rx={2} fill={barColor(st.critical)} />
               {st.percentComplete > 0 && <rect x={x0} y={y + 11} width={(w * st.percentComplete) / 100} height={4} fill="var(--progress)" />}
               {zoom !== 'mesi' && (

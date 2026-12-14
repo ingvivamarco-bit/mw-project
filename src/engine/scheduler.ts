@@ -19,7 +19,12 @@ interface Edge {
  * tutte le sue attività figlie; un riepilogo come predecessore (FI o FF) vale come
  * collegamento da ciascuna figlia. Gli altri casi vengono segnalati e ignorati.
  */
-export function schedule(project: Project): ScheduleResult {
+export interface ScheduleOptions {
+  /** Inizio minimo (indice di giorno lavorativo) per attività, usato dal livellamento. */
+  minStart?: Map<number, number>;
+}
+
+export function schedule(project: Project, options: ScheduleOptions = {}): ScheduleResult {
   const issues: ScheduleIssue[] = [];
   const cal = new WorkCalendar(project.calendar, project.start);
   const outline = computeOutline(project.tasks);
@@ -96,6 +101,7 @@ export function schedule(project: Project): ScheduleResult {
   const dur = (t: Task) => Math.max(0, Math.round(t.duration));
   const ES = new Map<number, number>();
   const EF = new Map<number, number>();
+  const delayOf = new Map<number, number>();
 
   // --- Passata in avanti ---
   for (const id of order) {
@@ -121,6 +127,14 @@ export function schedule(project: Project): ScheduleResult {
       const fixed = cal.indexOnOrAfter(c.date!);
       if (fixed < es) issues.push({ taskId: id, message: 'Il vincolo "Deve iniziare il" è in conflitto con i predecessori' });
       es = fixed;
+    }
+    // Ritardo di livellamento: sposta l'attività dopo i vincoli (non per "Deve iniziare il").
+    if (c.type !== 'MSO' || !c.date) {
+      const base = es;
+      es += Math.max(0, Math.round(t.levelingDelay ?? 0));
+      const min = options.minStart?.get(id);
+      if (min !== undefined) es = Math.max(es, min);
+      delayOf.set(id, es - base);
     }
     ES.set(id, es);
     EF.set(id, es + d);
@@ -216,6 +230,7 @@ export function schedule(project: Project): ScheduleResult {
       critical: totalSlack <= 0,
       ...displayDates(ES.get(id)!, EF.get(id)!, isMilestone, t.predecessors.length > 0 || incoming.get(id)!.length > 0),
       percentComplete: clampPct(t.percentComplete),
+      levelingDelay: delayOf.get(id) ?? 0,
       work,
       cost,
     });
@@ -251,6 +266,7 @@ export function schedule(project: Project): ScheduleResult {
       startDate: cal.dateOf(es),
       finishDate: cal.dateOf(Math.max(es, ef - 1)),
       percentComplete: Math.round(pct),
+      levelingDelay: 0,
       work: kids.reduce((s, k) => s + k.work, 0),
       cost: kids.reduce((s, k) => s + k.cost, 0),
     });

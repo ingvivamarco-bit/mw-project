@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { durationToHours, exportMSPDI, importMSPDI, sampleProject, schedule } from '../src/engine';
+import { durationToHours, exportMSPDI, importMSPDI, levelResources, sampleProject, schedule } from '../src/engine';
 
 describe('XML di Microsoft Project (MSPDI)', () => {
   it('durate ISO 8601', () => {
@@ -82,6 +82,18 @@ describe('XML di Microsoft Project (MSPDI)', () => {
     expect(xml).toMatch(/<Name>Maturazione getto<\/Name>.*?<ConstraintType>0<\/ConstraintType><CalendarUID>1<\/CalendarUID>/);
     // Materiale a consumo fisso: quantità anche come Work, altrimenti Project la legge come consumo orario.
     expect(xml).toContain('<ResourceUID>5</ResourceUID><Finish>2027-02-01T17:00:00</Finish><Start>2027-01-21T08:00:00</Start><Units>40</Units><Work>PT40H0M0S</Work>');
+  });
+
+  it('conserva il ritardo di livellamento', () => {
+    const leveled = levelResources(sampleProject()).project;
+    const xml = exportMSPDI(leveled);
+    expect(xml).toContain('<LevelingDelay>9600</LevelingDelay><LevelingDelayFormat>7</LevelingDelayFormat>');
+    const back = importMSPDI(xml).project;
+    expect(back.tasks.find((t) => t.id === 3)!.levelingDelay).toBe(2);
+    expect(schedule(back).projectFinish).toBe(schedule(leveled).projectFinish);
+    // Formato predefinito di Project: giorni trascorsi (2 gt = 2 × 1440 min × 10 = 28800).
+    const elapsed = xml.replace('<LevelingDelay>9600</LevelingDelay><LevelingDelayFormat>7</LevelingDelayFormat>', '<LevelingDelay>28800</LevelingDelay><LevelingDelayFormat>8</LevelingDelayFormat>');
+    expect(importMSPDI(elapsed).project.tasks.find((t) => t.id === 3)!.levelingDelay).toBe(2);
   });
 
   it('rifiuta file che non sono di Project', () => {

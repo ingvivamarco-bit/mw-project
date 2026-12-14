@@ -44,6 +44,8 @@ export interface Task {
   percentComplete: number;
   assignments: Assignment[];
   notes?: string;
+  /** Ritardo di livellamento in giorni lavorativi (come "Ritardo livellamento" di Project). */
+  levelingDelay?: number;
 }
 
 export type ResourceType = 'work' | 'material' | 'cost';
@@ -107,6 +109,8 @@ export interface ScheduledTask {
   startDate: string;
   finishDate: string;
   percentComplete: number;
+  /** Ritardo di livellamento applicato (giorni lavorativi). */
+  levelingDelay: number;
   /** Lavoro in ore e costo totale (risorse + costi per uso). */
   work: number;
   cost: number;

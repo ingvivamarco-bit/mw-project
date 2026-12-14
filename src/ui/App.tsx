@@ -13,6 +13,8 @@ import {
   schedule,
   exportMSPDI,
   importMSPDI,
+  levelResources,
+  clearLeveling,
   unlinkTasks,
   type Task,
 } from '../engine';
@@ -47,6 +49,7 @@ export default function App() {
   const [projectDialog, setProjectDialog] = useState(false);
   const [fileError, setFileError] = useState('');
   const [savedTo, setSavedTo] = useState('');
+  const [notice, setNotice] = useState('');
   const [printDialog, setPrintDialog] = useState(false);
   const [printCompact, setPrintCompact] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -328,6 +331,41 @@ export default function App() {
               </div>
             </>
           )}
+          {view !== 'risorse' && (
+            <div className="group">
+              <button
+                onClick={() => {
+                  const before = sched.projectFinish;
+                  const res = levelResources(project);
+                  if (res.moved === 0 && !project.tasks.some((t) => t.levelingDelay)) {
+                    setNotice(res.unresolved.length ? `Livellamento: ${res.unresolved.join('; ')}` : 'Livellamento: nessuna sovrallocazione da risolvere');
+                    return;
+                  }
+                  apply(() => res.project);
+                  const after = schedule(res.project).projectFinish;
+                  setNotice(
+                    `Livellamento: ${res.moved === 1 ? '1 attività ritardata' : `${res.moved} attività ritardate`}, fine progetto ${
+                      after === before ? `invariata (${formatDateIT(after)})` : `da ${formatDateIT(before)} a ${formatDateIT(after)}`
+                    }${res.unresolved.length ? `. Da verificare: ${res.unresolved.join('; ')}` : ''}`,
+                  );
+                }}
+                title="Ritarda le attività che sovrallocano le risorse di lavoro (annullabile con Ctrl+Z)"
+              >
+                Livella risorse
+              </button>
+              <button
+                disabled={!project.tasks.some((t) => t.levelingDelay)}
+                onClick={() => {
+                  apply((p) => clearLeveling(p));
+                  setNotice('Livellamento cancellato');
+                }}
+                title="Toglie il ritardo di livellamento da tutte le attività"
+              >
+                Cancella livellamento
+              </button>
+              <span className="group-label">Livellamento</span>
+            </div>
+          )}
           <div className="group">
             <button onClick={() => setProjectDialog(true)}>Informazioni progetto</button>
             <span className="group-label">Progetto</span>
@@ -393,6 +431,11 @@ export default function App() {
         <span>Attività: {project.tasks.length}</span>
         <span>Costo: {formatCurrency(totalCost)}</span>
         {fileError && <span className="warn">⚠ {fileError}</span>}
+        {notice && (
+          <span className="notice" onClick={() => setNotice('')} title="Clic per chiudere">
+            {notice}
+          </span>
+        )}
         {globalIssues.map((i, k) => (
           <span key={k} className="warn">
             ⚠ {i.message}

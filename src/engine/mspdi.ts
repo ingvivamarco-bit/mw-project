@@ -170,6 +170,9 @@ export function exportMSPDI(project: Project): string {
     if (t.constraint.type !== 'ASAP' && t.constraint.date) {
       parts.push(tag('ConstraintDate', `${t.constraint.date}T${t.constraint.type === 'FNET' ? eod : '08:00:00'}`));
     }
+    if (t.levelingDelay && !st.isSummary) {
+      parts.push(tag('LevelingDelay', t.levelingDelay * minutesPerDay * 10), tag('LevelingDelayFormat', FORMAT_DAYS));
+    }
     if (t.notes) parts.push(tag('Notes', t.notes));
     for (const d of t.predecessors) {
       parts.push(
@@ -369,6 +372,11 @@ export function importMSPDI(xml: string): ImportResult {
     if (bool(t.Milestone) && duration > 0) task.milestone = true;
     const notes = str(t.Notes);
     if (notes) task.notes = notes;
+    // Ritardo livellamento: in decimi di minuto; nei formati "trascorsi" un giorno vale 24 h.
+    const delayFormat = num(t.LevelingDelayFormat, 8);
+    const elapsed = delayFormat % 2 === 0 && delayFormat >= 4 && delayFormat <= 14;
+    const delay = Math.round(num(t.LevelingDelay) / 10 / (elapsed ? 1440 : minutesPerDay));
+    if (delay > 0 && !isSummary) task.levelingDelay = delay;
     return task;
   });
   if (manual) warnings.push(`${manual} attività a programmazione manuale importate come automatiche`);

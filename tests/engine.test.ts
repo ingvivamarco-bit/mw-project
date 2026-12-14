@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  levelResources,
+  clearLeveling,
   resourceUsageDetail,
   WorkCalendar,
   defaultCalendar,
@@ -245,5 +247,52 @@ describe('Uso risorse', () => {
     expect(cls.total).toBe(40);
     expect(cls.overDates.size).toBe(0);
     expect(cls.assignments[0].perDate.get('2027-01-21')).toBe(5);
+  });
+});
+
+describe('livellamento risorse', () => {
+  it('ritarda le attività che sovrallocano una risorsa', () => {
+    const p = sampleProject();
+    const { project, moved, unresolved } = levelResources(p);
+    expect(moved).toBe(1);
+    expect(unresolved).toEqual([]);
+    const s = schedule(project);
+    // Baraccamenti (Squadra edile al 50%) parte dopo la Recinzione (Squadra edile al 100%).
+    expect(project.tasks.find((t) => t.id === 3)!.levelingDelay).toBe(2);
+    expect(s.tasks.get(3)!.startDate).toBe('2027-01-14');
+    expect(s.projectFinish).toBe(schedule(p).projectFinish);
+    expect(resourceUsageDetail(project, s).every((u) => u.overDates.size === 0)).toBe(true);
+    // Cancella livellamento riporta alle date di partenza.
+    expect(schedule(clearLeveling(project)).tasks.get(3)!.startDate).toBe('2027-01-12');
+  });
+
+  it('mette in sequenza attività parallele e sposta anche i successori', () => {
+    const p = emptyProject('2027-01-04');
+    p.resources = [{ id: 1, name: 'Squadra', type: 'work', initials: 'S', group: '', maxUnits: 1, standardRate: 0, costPerUse: 0 }];
+    const t = (id: number, duration: number, preds: number[] = []) => ({
+      id, name: `A${id}`, duration, outlineLevel: 1, constraint: { type: 'ASAP' as const }, percentComplete: 0,
+      predecessors: preds.map((x) => ({ predecessorId: x, type: 'FS' as const, lag: 0 })),
+      assignments: id <= 2 ? [{ resourceId: 1, units: 1 }] : [],
+    });
+    p.tasks = [t(1, 5), t(2, 3), t(3, 2, [2])];
+    const { project } = levelResources(p);
+    const s = schedule(project);
+    expect(s.tasks.get(1)!.startDate).toBe('2027-01-04');
+    expect(s.tasks.get(2)!.startDate).toBe('2027-01-12'); // il 6 gennaio è festivo
+    expect(s.tasks.get(3)!.startDate).toBe('2027-01-15');
+    expect(project.tasks[2].levelingDelay).toBeUndefined();
+  });
+
+  it('non sposta le attività con "Deve iniziare il" e lo segnala', () => {
+    const p = emptyProject('2027-01-04');
+    p.resources = [{ id: 1, name: 'Gru', type: 'work', initials: 'G', group: '', maxUnits: 1, standardRate: 0, costPerUse: 0 }];
+    const base = { outlineLevel: 1, percentComplete: 0, predecessors: [], assignments: [{ resourceId: 1, units: 1 }] };
+    p.tasks = [
+      { ...base, id: 1, name: 'Montaggio', duration: 3, constraint: { type: 'MSO', date: '2027-01-04' } },
+      { ...base, id: 2, name: 'Getto', duration: 3, constraint: { type: 'MSO', date: '2027-01-05' } },
+    ];
+    const { unresolved } = levelResources(p);
+    expect(unresolved.length).toBe(1);
+    expect(unresolved[0]).toContain('Getto');
   });
 });
