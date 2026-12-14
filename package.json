@@ -11,7 +11,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "desktop": "vite build && electron .",
-    "dist:win": "vite build && electron-builder --win nsis"
+    "dist:win": "vite build && electron-builder --win nsis --publish never"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",
