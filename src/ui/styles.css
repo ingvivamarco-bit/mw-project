@@ -109,6 +109,7 @@ select, input { font: inherit; }
 .error { color: #c00; }
 
 .print-header { display: none; }
+.import-warnings { max-height: 220px; overflow: auto; margin: 0; padding-left: 20px; color: #7a4b00; }
 
 @media print {
   :root { --row-selected: transparent; }

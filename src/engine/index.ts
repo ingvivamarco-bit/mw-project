@@ -8,3 +8,4 @@ export * from './resources';
 export * from './format';
 export * from './operations';
 export * from './sample';
+export * from './mspdi';

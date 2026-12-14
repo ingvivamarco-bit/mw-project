@@ -95,3 +95,14 @@ export async function readProjectFile(file: File): Promise<Project> {
   if (!validateProject(p)) throw new Error('Il file non è un progetto valido');
   return p;
 }
+
+/** Salva un file di testo: finestra "Salva con nome" nel desktop, download nel browser. */
+export async function saveTextFile(name: string, content: string, filterName: string, extension: string, mime: string): Promise<string | null> {
+  if (window.mwDesktop?.saveTextFile) return window.mwDesktop.saveTextFile(name, content, filterName, extension);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([content], { type: mime }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+  return null;
+}
