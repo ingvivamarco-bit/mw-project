@@ -52,7 +52,11 @@ export function useProjectStore() {
   const [state, dispatch] = useReducer(reducer, undefined, () => ({ past: [], present: load(), future: [] }));
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.present));
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.present));
+    } catch {
+      /* archiviazione del browser non disponibile: si continua senza salvataggio automatico */
+    }
   }, [state.present]);
 
   const apply = useCallback((fn: (p: Project) => Project | null) => dispatch({ type: 'apply', fn }), []);

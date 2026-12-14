@@ -23,8 +23,14 @@ import { ProjectDialog } from './ProjectDialog';
 
 type View = 'gantt' | 'risorse';
 
+/** Data odierna locale in formato ISO. */
+function todayISO(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export default function App() {
-  const { project, apply, replace, undo, redo, canUndo, canRedo } = useProjectStore();
+  const { project, apply, undo, redo, canUndo, canRedo } = useProjectStore();
   const sched = useMemo(() => schedule(project), [project]);
   const [view, setView] = useState<View>('gantt');
   const [zoom, setZoom] = useState<Zoom>('giorni');
@@ -34,6 +40,7 @@ export default function App() {
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
   const [infoTask, setInfoTask] = useState<number | null>(null);
   const [projectDialog, setProjectDialog] = useState(false);
+  const [fileError, setFileError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
   // Righe visibili (i riepiloghi compressi nascondono i discendenti).
@@ -111,11 +118,13 @@ export default function App() {
   const openFile = async (f: File | undefined) => {
     if (!f) return;
     try {
-      replace(await readProjectFile(f));
+      const p = await readProjectFile(f);
+      apply(() => p);
       setSelected(new Set());
       setCollapsed(new Set());
+      setFileError('');
     } catch (err) {
-      alert((err as Error).message);
+      setFileError(err instanceof SyntaxError ? 'Il file non è un JSON valido' : (err as Error).message);
     }
   };
 
@@ -134,10 +143,14 @@ export default function App() {
         </div>
         <div className="toolbar">
           <div className="group">
-            <button onClick={() => confirm('Creare un nuovo progetto vuoto? Le modifiche non salvate su file andranno perse.') && replace(emptyProject(new Date().toISOString().slice(0, 10)))}>Nuovo</button>
+            <button onClick={() => apply(() => emptyProject(todayISO()))} title="Nuovo progetto vuoto (annullabile con Ctrl+Z)">
+              Nuovo
+            </button>
             <button onClick={() => fileRef.current?.click()}>Apri…</button>
             <button onClick={() => downloadProject(project)}>Salva</button>
-            <button onClick={() => confirm('Caricare il progetto di esempio al posto di quello attuale?') && replace(sampleProject())}>Esempio</button>
+            <button onClick={() => apply(() => sampleProject())} title="Carica il progetto di esempio (annullabile con Ctrl+Z)">
+              Esempio
+            </button>
             <input ref={fileRef} type="file" accept=".json" hidden onChange={(e) => openFile(e.target.files?.[0])} />
             <span className="group-label">File</span>
           </div>
@@ -240,6 +253,7 @@ export default function App() {
         <span>Durata: {formatDuration(sched.projectDuration)}</span>
         <span>Attività: {project.tasks.length}</span>
         <span>Costo: {formatCurrency(totalCost)}</span>
+        {fileError && <span className="warn">⚠ {fileError}</span>}
         {globalIssues.map((i, k) => (
           <span key={k} className="warn">
             ⚠ {i.message}
