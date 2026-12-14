@@ -107,3 +107,25 @@ select, input { font: inherit; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 12px; border-top: 1px solid #ddd; }
 .badge.critical { background: var(--critical); color: #fff; padding: 1px 6px; border-radius: 8px; font-size: 11px; }
 .error { color: #c00; }
+
+.print-header { display: none; }
+
+@media print {
+  :root { --row-selected: transparent; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  html, body, #root, .app { height: auto; }
+  .ribbon, .view-bar, .status-bar, .modal-backdrop, .twisty { display: none !important; }
+  .twisty-space { width: 4px; }
+  .print-header { display: flex; gap: 24px; align-items: baseline; padding: 0 0 6px; border-bottom: 2px solid var(--green); margin-bottom: 6px; font-size: 12px; }
+  .print-header strong { font-size: 15px; }
+  .main { display: block; zoom: var(--print-zoom, 1); }
+  .split { overflow: visible; display: flex; }
+  .sticky-left, .thead, .gantt-header { position: static; }
+  .tr.selected { background: none; }
+  .warn { display: none; }
+  .tr, .gantt-body g { break-inside: avoid; }
+}
+
+/* Stampa "solo colonne principali": Predecessori, Risorse, % compl. e Margine sono le colonne dalla 7ª in poi. */
+.task-table.compact .tr > :nth-child(n + 7),
+.task-table.compact .thead > :nth-child(n + 7) { display: none; }

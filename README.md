@@ -13,6 +13,7 @@ Applicazione web per la pianificazione di progetti in stile Microsoft Project, p
 - **Diagramma di Gantt** con scala Giorni / Settimane / Mesi, barre di riepilogo, cardini, avanzamento e frecce dei collegamenti.
 - **Risorse** di lavoro, materiali e di costo: foglio risorse, assegnazioni dalla colonna "Nomi risorse" (`Squadra edile[50%];Calcestruzzo C25/30[40]`), lavoro, costi e segnalazione delle sovrallocazioni.
 - Annulla/Ripeti, salvataggio automatico nel browser, apri/salva su file `.mwp.json`.
+- **Stampa** del Gantt in A4 o A3 orizzontale, adattata alla larghezza della pagina, con intestazione del progetto; nella versione desktop anche **Salva PDF**.
 
 ### Scorciatoie
 
@@ -22,6 +23,8 @@ Applicazione web per la pianificazione di progetti in stile Microsoft Project, p
 | Canc | Elimina attività selezionate |
 | Alt+Maiusc+→ / ← | Aumenta / riduci rientro |
 | Ctrl+F2 | Collega le attività selezionate (FI) |
+| Ctrl+S | Salva su file |
+| Ctrl+P | Stampa / PDF del Gantt |
 | Ctrl+Z / Ctrl+Y | Annulla / Ripeti |
 | Doppio clic o F2 su una cella | Modifica |
 | Doppio clic sul numero di riga | Informazioni attività |
@@ -35,10 +38,23 @@ npm test         # test del motore di calcolo
 npm run build    # verifica dei tipi e build di produzione
 ```
 
+## Versione desktop (Windows)
+
+L'app gira anche come programma desktop con Electron: "Salva" apre la normale finestra *Salva con nome* e il salvataggio automatico resta sul PC.
+
+```bash
+npm run desktop     # avvia la versione desktop
+npm run dist:win    # crea l'installer in release/MW-Project-Setup-<versione>.exe
+```
+
+L'installer viene compilato anche da GitHub Actions (workflow *Installer Windows*) e si scarica dagli artefatti dell'esecuzione. Si installa per l'utente corrente, senza diritti di amministratore, con icona sul desktop e nel menu Start. Non essendo firmato, al primo avvio Windows SmartScreen chiede conferma (*Ulteriori informazioni* → *Esegui comunque*).
+
 ## Struttura
 
 - `src/engine/` – motore di calcolo indipendente dall'interfaccia (calendario, WBS, CPM, risorse, operazioni di modifica). È TypeScript puro e testato, riutilizzabile anche in una futura versione desktop.
 - `src/ui/` – interfaccia React (tabella attività, Gantt in SVG, foglio risorse, finestre di dialogo).
+- `electron/` – avvio della versione desktop e salvataggio su file (`preload.cjs` espone solo `saveProject`).
+- `build/` – icona dell'applicazione.
 - `tests/` – test Vitest del motore.
 
 ## Limiti attuali

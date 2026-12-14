@@ -14,8 +14,10 @@ import {
   unlinkTasks,
   type Task,
 } from '../engine';
-import { downloadProject, readProjectFile, useProjectStore } from './store';
-import { TaskTable, TABLE_WIDTH } from './TaskTable';
+import { downloadProject, projectFileName, readProjectFile, useProjectStore } from './store';
+import { TaskTable, tableWidth } from './TaskTable';
+import { PrintDialog } from './PrintDialog';
+import { preparePrint, type PrintOptions } from './print';
 import { Gantt, type Zoom } from './Gantt';
 import { ResourceSheet } from './ResourceSheet';
 import { TaskInfoDialog } from './TaskInfoDialog';
@@ -41,6 +43,9 @@ export default function App() {
   const [infoTask, setInfoTask] = useState<number | null>(null);
   const [projectDialog, setProjectDialog] = useState(false);
   const [fileError, setFileError] = useState('');
+  const [savedTo, setSavedTo] = useState('');
+  const [printDialog, setPrintDialog] = useState(false);
+  const [printCompact, setPrintCompact] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   // Righe visibili (i riepiloghi compressi nascondono i discendenti).
@@ -88,6 +93,44 @@ export default function App() {
     setAnchor(id);
   };
 
+  const save = async () => {
+    try {
+      const path = await downloadProject(project);
+      if (path) setSavedTo(path);
+      setFileError('');
+    } catch (err) {
+      setFileError(`Salvataggio non riuscito: ${(err as Error).message}`);
+    }
+  };
+
+  const runPrint = (opts: PrintOptions & { compact: boolean }, mode: 'print' | 'pdf') => {
+    setPrintDialog(false);
+    setPrintCompact(opts.compact);
+    // Attende che la tabella sia ridisegnata con le colonne scelte prima di misurare.
+    setTimeout(async () => {
+      const gantt = document.querySelector('.gantt-body');
+      const width = tableWidth(opts.compact) + (gantt ? Number(gantt.getAttribute('width')) : 0);
+      const restore = preparePrint(opts, width);
+      const done = () => {
+        restore();
+        setPrintCompact(false);
+      };
+      try {
+        if (mode === 'pdf' && window.mwDesktop?.exportPdf) {
+          const path = await window.mwDesktop.exportPdf(projectFileName(project).replace(/\.mwp\.json$/, '.pdf'));
+          if (path) setSavedTo(path);
+          done();
+        } else {
+          window.addEventListener('afterprint', done, { once: true });
+          window.print();
+        }
+      } catch (err) {
+        setFileError(`Stampa non riuscita: ${(err as Error).message}`);
+        done();
+      }
+    }, 100);
+  };
+
   const removeSelected = () => {
     if (!selectedInOrder.length) return;
     apply((p) => deleteTasks(p, selectedInOrder));
@@ -98,8 +141,15 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement).tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || infoTask !== null || projectDialog) return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || infoTask !== null || projectDialog || printDialog) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        setView('gantt');
+        setPrintDialog(true);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        save();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         undo();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
@@ -147,7 +197,18 @@ export default function App() {
               Nuovo
             </button>
             <button onClick={() => fileRef.current?.click()}>Apri…</button>
-            <button onClick={() => downloadProject(project)}>Salva</button>
+            <button onClick={save} title="Salva su file (Ctrl+S)">
+              Salva
+            </button>
+            <button
+              onClick={() => {
+                setView('gantt');
+                setPrintDialog(true);
+              }}
+              title="Stampa o salva in PDF (Ctrl+P)"
+            >
+              Stampa
+            </button>
             <button onClick={() => apply(() => sampleProject())} title="Carica il progetto di esempio (annullabile con Ctrl+Z)">
               Esempio
             </button>
@@ -209,6 +270,13 @@ export default function App() {
         </div>
       </header>
 
+      <div className="print-header">
+        <strong>{project.name}</strong>
+        <span>
+          Inizio {formatDateIT(sched.projectStart)} · Fine {formatDateIT(sched.projectFinish)} · Durata {formatDuration(sched.projectDuration)}
+        </span>
+        <span>Stampato il {formatDateIT(todayISO())}</span>
+      </div>
       <div className="main">
         <nav className="view-bar">
           <button className={view === 'gantt' ? 'active' : ''} onClick={() => setView('gantt')}>
@@ -220,7 +288,7 @@ export default function App() {
         </nav>
         {view === 'gantt' ? (
           <div className="split" onMouseDown={(e) => e.target === e.currentTarget && setSelected(new Set())}>
-            <div className="sticky-left" style={{ width: TABLE_WIDTH }}>
+            <div className="sticky-left" style={{ width: tableWidth(printCompact) }}>
               <TaskTable
                 project={project}
                 sched={sched}
@@ -237,6 +305,7 @@ export default function App() {
                   setCollapsed(s);
                 }}
                 apply={apply}
+                compact={printCompact}
               />
               {project.tasks.length === 0 && <div className="empty">Nessuna attività. Premi "+ Attività" o il tasto Ins.</div>}
             </div>
@@ -260,12 +329,13 @@ export default function App() {
           </span>
         ))}
         <span className="spacer" />
-        <span className="muted">Salvataggio automatico nel browser</span>
+        <span className="muted">{savedTo ? `Salvato in ${savedTo}` : window.mwDesktop ? 'Salvataggio automatico attivo' : 'Salvataggio automatico nel browser'}</span>
       </footer>
 
       {infoTask !== null && project.tasks.some((t) => t.id === infoTask) && (
         <TaskInfoDialog key={infoTask} project={project} sched={sched} taskId={infoTask} onClose={() => setInfoTask(null)} apply={apply} />
       )}
+      {printDialog && <PrintDialog canExportPdf={!!window.mwDesktop?.exportPdf} onPrint={runPrint} onClose={() => setPrintDialog(false)} />}
       {projectDialog && <ProjectDialog project={project} onClose={() => setProjectDialog(false)} apply={apply} />}
     </div>
   );
