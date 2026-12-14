@@ -13,6 +13,7 @@ Applicazione web per la pianificazione di progetti in stile Microsoft Project, p
 - **Diagramma di Gantt** con scala Giorni / Settimane / Mesi, barre di riepilogo, cardini, avanzamento e frecce dei collegamenti.
 - **Risorse** di lavoro, materiali e di costo: foglio risorse, assegnazioni dalla colonna "Nomi risorse" (`Squadra edile[50%];Calcestruzzo C25/30[40]`), lavoro, costi e segnalazione delle sovrallocazioni.
 - Annulla/Ripeti, salvataggio automatico nel browser, apri/salva su file `.mwp.json`.
+- **Stampa** del Gantt in A4 o A3 orizzontale, adattata alla larghezza della pagina, con intestazione del progetto; nella versione desktop anche **Salva PDF**.
 
 ### Scorciatoie
 
@@ -23,6 +24,7 @@ Applicazione web per la pianificazione di progetti in stile Microsoft Project, p
 | Alt+Maiusc+→ / ← | Aumenta / riduci rientro |
 | Ctrl+F2 | Collega le attività selezionate (FI) |
 | Ctrl+S | Salva su file |
+| Ctrl+P | Stampa / PDF del Gantt |
 | Ctrl+Z / Ctrl+Y | Annulla / Ripeti |
 | Doppio clic o F2 su una cella | Modifica |
 | Doppio clic sul numero di riga | Informazioni attività |

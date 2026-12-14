@@ -67,12 +67,7 @@ export function useProjectStore() {
   return { project: state.present, apply, replace, undo, redo, canUndo: state.past.length > 0, canRedo: state.future.length > 0 };
 }
 
-declare global {
-  interface Window {
-    /** Presente solo nella versione desktop (vedi electron/preload.cjs). */
-    mwDesktop?: { saveProject: (suggestedName: string, content: string) => Promise<string | null> };
-  }
-}
+import './print';
 
 export function projectFileName(p: Project): string {
   return `${p.name.replace(/[^\w\- ]+/g, '').trim() || 'progetto'}.mwp.json`;

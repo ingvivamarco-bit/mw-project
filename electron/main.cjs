@@ -40,6 +40,20 @@ ipcMain.handle('mw:save-project', async (event, suggestedName, content) => {
   return filePath;
 });
 
+// Esportazione PDF della pagina con le regole di stampa (@page, zoom) già applicate.
+ipcMain.handle('mw:export-pdf', async (event, suggestedName) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  const { canceled, filePath } = await dialog.showSaveDialog(win, {
+    title: 'Salva PDF',
+    defaultPath: path.join(app.getPath('documents'), String(suggestedName)),
+    filters: [{ name: 'PDF', extensions: ['pdf'] }],
+  });
+  if (canceled || !filePath) return null;
+  const pdf = await event.sender.printToPDF({ printBackground: true, preferCSSPageSize: true });
+  await fs.writeFile(filePath, pdf);
+  return filePath;
+});
+
 Menu.setApplicationMenu(null);
 app.whenReady().then(createWindow);
 app.on('window-all-closed', () => app.quit());

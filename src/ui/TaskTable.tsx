@@ -25,6 +25,8 @@ interface Props {
   onToggleCollapse: (id: number) => void;
   onOpenInfo: (id: number) => void;
   apply: (fn: (p: Project) => Project | null) => void;
+  /** Mostra solo le colonne principali (usato in stampa). */
+  compact?: boolean;
 }
 
 export const COLUMNS = [
@@ -40,16 +42,26 @@ export const COLUMNS = [
   { key: 'slack', label: 'Margine tot.', width: 80 },
 ];
 
-export const TABLE_WIDTH = COLUMNS.reduce((s, c) => s + c.width, 0);
+/** Colonne nascoste nella stampa "solo colonne principali". */
+const SECONDARY = new Set(['preds', 'res', 'pct', 'slack']);
 
-export function TaskTable({ project, sched, rows, selected, collapsed, issuesByTask, onSelect, onToggleCollapse, onOpenInfo, apply }: Props) {
+export function visibleColumns(compact: boolean) {
+  return compact ? COLUMNS.filter((c) => !SECONDARY.has(c.key)) : COLUMNS;
+}
+
+export function tableWidth(compact = false): number {
+  return visibleColumns(compact).reduce((s, c) => s + c.width, 0);
+}
+
+export function TaskTable({ project, sched, rows, selected, collapsed, issuesByTask, onSelect, onToggleCollapse, onOpenInfo, apply, compact = false }: Props) {
   const rowOf = (id: number) => sched.tasks.get(id)?.row;
-  const gridTemplate = COLUMNS.map((c) => `${c.width}px`).join(' ');
+  const columns = visibleColumns(compact);
+  const gridTemplate = columns.map((c) => `${c.width}px`).join(' ');
 
   return (
-    <div className="task-table" style={{ width: TABLE_WIDTH }}>
+    <div className={`task-table ${compact ? 'compact' : ''}`} style={{ width: tableWidth(compact) }}>
       <div className="thead" style={{ gridTemplateColumns: gridTemplate }}>
-        {COLUMNS.map((c) => (
+        {columns.map((c) => (
           <div key={c.key} className="th">
             {c.label}
           </div>
