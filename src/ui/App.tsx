@@ -41,6 +41,7 @@ export default function App() {
   const [infoTask, setInfoTask] = useState<number | null>(null);
   const [projectDialog, setProjectDialog] = useState(false);
   const [fileError, setFileError] = useState('');
+  const [savedTo, setSavedTo] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
   // Righe visibili (i riepiloghi compressi nascondono i discendenti).
@@ -88,6 +89,16 @@ export default function App() {
     setAnchor(id);
   };
 
+  const save = async () => {
+    try {
+      const path = await downloadProject(project);
+      if (path) setSavedTo(path);
+      setFileError('');
+    } catch (err) {
+      setFileError(`Salvataggio non riuscito: ${(err as Error).message}`);
+    }
+  };
+
   const removeSelected = () => {
     if (!selectedInOrder.length) return;
     apply((p) => deleteTasks(p, selectedInOrder));
@@ -99,7 +110,10 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement).tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || infoTask !== null || projectDialog) return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        save();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         undo();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
@@ -147,7 +161,9 @@ export default function App() {
               Nuovo
             </button>
             <button onClick={() => fileRef.current?.click()}>Apri…</button>
-            <button onClick={() => downloadProject(project)}>Salva</button>
+            <button onClick={save} title="Salva su file (Ctrl+S)">
+              Salva
+            </button>
             <button onClick={() => apply(() => sampleProject())} title="Carica il progetto di esempio (annullabile con Ctrl+Z)">
               Esempio
             </button>
@@ -260,7 +276,7 @@ export default function App() {
           </span>
         ))}
         <span className="spacer" />
-        <span className="muted">Salvataggio automatico nel browser</span>
+        <span className="muted">{savedTo ? `Salvato in ${savedTo}` : window.mwDesktop ? 'Salvataggio automatico attivo' : 'Salvataggio automatico nel browser'}</span>
       </footer>
 
       {infoTask !== null && project.tasks.some((t) => t.id === infoTask) && (

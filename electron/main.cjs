@@ -1,5 +1,6 @@
 // Avvio della versione desktop: carica la build web in una finestra nativa.
-const { app, BrowserWindow, Menu, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron');
+const fs = require('node:fs/promises');
 const path = require('node:path');
 
 function createWindow() {
@@ -11,7 +12,7 @@ function createWindow() {
     title: 'MW Project',
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
     autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, sandbox: true },
+    webPreferences: { contextIsolation: true, sandbox: true, preload: path.join(__dirname, 'preload.cjs') },
   });
   win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
 
@@ -24,15 +25,20 @@ function createWindow() {
     if (!url.startsWith('file:')) e.preventDefault();
   });
 
-  // "Salva" scarica il progetto: chiedi sempre dove salvarlo, come un programma desktop.
-  win.webContents.session.on('will-download', (_e, item) => {
-    item.setSaveDialogOptions({
-      title: 'Salva progetto',
-      defaultPath: path.join(app.getPath('documents'), item.getFilename()),
-      filters: [{ name: 'Progetto MW Project', extensions: ['json'] }],
-    });
-  });
 }
+
+// Salvataggio su file con la finestra di sistema "Salva con nome".
+ipcMain.handle('mw:save-project', async (event, suggestedName, content) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  const { canceled, filePath } = await dialog.showSaveDialog(win, {
+    title: 'Salva progetto',
+    defaultPath: path.join(app.getPath('documents'), String(suggestedName)),
+    filters: [{ name: 'Progetto MW Project', extensions: ['json'] }],
+  });
+  if (canceled || !filePath) return null;
+  await fs.writeFile(filePath, String(content), 'utf8');
+  return filePath;
+});
 
 Menu.setApplicationMenu(null);
 app.whenReady().then(createWindow);

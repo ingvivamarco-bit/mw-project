@@ -67,13 +67,32 @@ export function useProjectStore() {
   return { project: state.present, apply, replace, undo, redo, canUndo: state.past.length > 0, canRedo: state.future.length > 0 };
 }
 
-export function downloadProject(p: Project) {
-  const blob = new Blob([JSON.stringify(p, null, 2)], { type: 'application/json' });
+declare global {
+  interface Window {
+    /** Presente solo nella versione desktop (vedi electron/preload.cjs). */
+    mwDesktop?: { saveProject: (suggestedName: string, content: string) => Promise<string | null> };
+  }
+}
+
+export function projectFileName(p: Project): string {
+  return `${p.name.replace(/[^\w\- ]+/g, '').trim() || 'progetto'}.mwp.json`;
+}
+
+/**
+ * Salva il progetto su file. Nella versione desktop usa la finestra "Salva con nome";
+ * nel browser scarica il file. Restituisce il percorso salvato (desktop) o null.
+ */
+export async function downloadProject(p: Project): Promise<string | null> {
+  const json = JSON.stringify(p, null, 2);
+  if (window.mwDesktop) return window.mwDesktop.saveProject(projectFileName(p), json);
+  const blob = new Blob([json], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `${p.name.replace(/[^\w\- ]+/g, '').trim() || 'progetto'}.mwp.json`;
+  a.download = projectFileName(p);
   a.click();
-  URL.revokeObjectURL(a.href);
+  // Il browser può leggere il file anche dopo il clic (es. mentre chiede dove salvarlo).
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+  return null;
 }
 
 export async function readProjectFile(file: File): Promise<Project> {

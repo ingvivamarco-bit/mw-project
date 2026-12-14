@@ -22,6 +22,7 @@ Applicazione web per la pianificazione di progetti in stile Microsoft Project, p
 | Canc | Elimina attività selezionate |
 | Alt+Maiusc+→ / ← | Aumenta / riduci rientro |
 | Ctrl+F2 | Collega le attività selezionate (FI) |
+| Ctrl+S | Salva su file |
 | Ctrl+Z / Ctrl+Y | Annulla / Ripeti |
 | Doppio clic o F2 su una cella | Modifica |
 | Doppio clic sul numero di riga | Informazioni attività |
@@ -50,7 +51,7 @@ L'installer viene compilato anche da GitHub Actions (workflow *Installer Windows
 
 - `src/engine/` – motore di calcolo indipendente dall'interfaccia (calendario, WBS, CPM, risorse, operazioni di modifica). È TypeScript puro e testato, riutilizzabile anche in una futura versione desktop.
 - `src/ui/` – interfaccia React (tabella attività, Gantt in SVG, foglio risorse, finestre di dialogo).
-- `electron/` – avvio della versione desktop.
+- `electron/` – avvio della versione desktop e salvataggio su file (`preload.cjs` espone solo `saveProject`).
 - `build/` – icona dell'applicazione.
 - `tests/` – test Vitest del motore.
 
