@@ -88,3 +88,64 @@ export function formatAssignments(assignments: Assignment[], resources: Resource
     .filter(Boolean)
     .join(';');
 }
+
+export interface UsageAssignmentRow {
+  taskId: number;
+  /** Lavoro totale (ore) per le risorse di lavoro, quantità per i materiali, importo per i costi. */
+  total: number;
+  /** Ore (o quantità) per data ISO del giorno lavorativo. */
+  perDate: Map<string, number>;
+}
+
+export interface UsageResourceRow {
+  resourceId: number;
+  total: number;
+  perDate: Map<string, number>;
+  /** Date in cui le unità assegnate superano la disponibilità massima. */
+  overDates: Set<string>;
+  assignments: UsageAssignmentRow[];
+}
+
+/**
+ * Dati della vista "Uso risorse": per ogni risorsa le assegnazioni e il lavoro giorno per
+ * giorno. Il lavoro (o la quantità per i materiali) è distribuito uniformemente sulla durata.
+ */
+export function resourceUsageDetail(project: Project, sched: ScheduleResult): UsageResourceRow[] {
+  const cal = new WorkCalendar(project.calendar, project.start);
+  const hours = project.calendar.hoursPerDay;
+  const unitsPerDate = new Map<number, Map<string, number>>();
+  const rows = new Map<number, UsageResourceRow>(
+    project.resources.map((r) => [r.id, { resourceId: r.id, total: 0, perDate: new Map(), overDates: new Set(), assignments: [] }]),
+  );
+  const byId = new Map(project.resources.map((r) => [r.id, r]));
+  for (const t of project.tasks) {
+    const st = sched.tasks.get(t.id);
+    if (!st || st.isSummary) continue;
+    for (const a of t.assignments) {
+      const r = byId.get(a.resourceId);
+      const row = rows.get(a.resourceId);
+      if (!r || !row) continue;
+      const total = r.type === 'work' ? assignmentWork(r, a, st.duration, hours) : a.units;
+      const perDate = new Map<string, number>();
+      const days = Math.max(1, st.earlyFinish - st.earlyStart);
+      for (let d = st.earlyStart; d < st.earlyStart + days; d++) {
+        const date = cal.dateOf(d);
+        perDate.set(date, total / days);
+        row.perDate.set(date, (row.perDate.get(date) ?? 0) + total / days);
+        if (r.type === 'work' && st.duration > 0) {
+          const u = unitsPerDate.get(r.id) ?? new Map<string, number>();
+          u.set(date, (u.get(date) ?? 0) + a.units);
+          unitsPerDate.set(r.id, u);
+        }
+      }
+      row.total += total;
+      row.assignments.push({ taskId: t.id, total, perDate });
+    }
+  }
+  for (const [id, u] of unitsPerDate) {
+    const r = byId.get(id)!;
+    const row = rows.get(id)!;
+    for (const [date, units] of u) if (units > r.maxUnits + 1e-9) row.overDates.add(date);
+  }
+  return project.resources.map((r) => rows.get(r.id)!);
+}
