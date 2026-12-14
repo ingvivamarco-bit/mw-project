@@ -12,6 +12,7 @@ Applicazione web per la pianificazione di progetti in stile Microsoft Project, p
 - **Percorso critico** (CPM): passata in avanti e all'indietro, margine totale e libero, evidenziazione delle attività critiche nel Gantt.
 - **Diagramma di Gantt** con scala Giorni / Settimane / Mesi, barre di riepilogo, cardini, avanzamento e frecce dei collegamenti.
 - **Risorse** di lavoro, materiali e di costo: foglio risorse, assegnazioni dalla colonna "Nomi risorse" (`Squadra edile[50%];Calcestruzzo C25/30[40]`), lavoro, costi e segnalazione delle sovrallocazioni.
+- **Uso risorse**: lavoro (o quantità) per risorsa e per attività, giorno per giorno, a settimane o a mesi, con i periodi di sovrallocazione in rosso.
 - Annulla/Ripeti, salvataggio automatico nel browser, apri/salva su file `.mwp.json`.
 - **Import/export XML di Microsoft Project** (formato MSPDI, *File → Salva con nome → Formato XML* in Project): attività, WBS, durate, collegamenti con ritardo, vincoli, calendario con festività, risorse e assegnazioni. Le funzioni che MW Project non gestisce (attività manuali, altri vincoli, ritardi in % o trascorsi) vengono segnalate all'importazione. Provato con Project Professional: il file torna indietro identico.
 - **Stampa** del Gantt in A4 o A3 orizzontale, adattata alla larghezza della pagina, con intestazione del progetto; nella versione desktop anche **Salva PDF**.

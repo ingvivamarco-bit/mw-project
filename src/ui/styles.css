@@ -130,3 +130,22 @@ select, input { font: inherit; }
 /* Stampa "solo colonne principali": Predecessori, Risorse, % compl. e Margine sono le colonne dalla 7ª in poi. */
 .task-table.compact .tr > :nth-child(n + 7),
 .task-table.compact .thead > :nth-child(n + 7) { display: none; }
+
+/* Vista Uso risorse */
+.usage { flex: 1; overflow: auto; }
+.usage table { border-collapse: separate; border-spacing: 0; font-size: 12px; }
+.usage th, .usage td { border-right: 1px solid #e4e4e4; border-bottom: 1px solid #e4e4e4; height: 24px; padding: 0 6px; white-space: nowrap; }
+.usage th { background: #f3f3f3; position: sticky; top: 0; z-index: 2; font-weight: 600; min-width: 48px; }
+.usage td { text-align: right; min-width: 48px; }
+.usage .usage-name { position: sticky; left: 0; z-index: 1; background: #fff; text-align: left; width: 240px; min-width: 240px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+.usage .usage-total { position: sticky; left: 240px; z-index: 1; background: #fff; width: 72px; min-width: 72px; max-width: 72px; }
+.usage .usage-detail { position: sticky; left: 312px; z-index: 1; background: #fafafa; text-align: left; color: #666; min-width: 60px; border-right: 2px solid #ccc; }
+.usage th.usage-name, .usage th.usage-total, .usage th.usage-detail { z-index: 3; background: #f3f3f3; }
+.usage tr.usage-resource td { font-weight: 600; background-color: #f7f9fc; }
+.usage tr.usage-resource td.usage-name, .usage tr.usage-resource td.usage-total { background: #f7f9fc; }
+.usage tr.usage-assignment td.usage-name { padding-left: 34px; color: #333; }
+.usage tr.overallocated td.usage-name { color: #b00; }
+.usage td.over { background: #fbe3e3 !important; color: #b00; }
+.usage .nonworking { background: #f6f6f6; }
+.usage .toggle { border: none; background: none; width: 18px; padding: 0; cursor: pointer; }
+.usage .hint { margin: 10px; color: #666; font-size: 12px; }

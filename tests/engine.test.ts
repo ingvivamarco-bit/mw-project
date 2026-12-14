@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  resourceUsageDetail,
   WorkCalendar,
   defaultCalendar,
   easterSunday,
@@ -228,5 +229,21 @@ describe('risorse', () => {
   it('inserisce attività dopo la riga selezionata allo stesso livello', () => {
     const p = insertTask(project([makeTask(1, 'A', 1, 1), makeTask(2, 'A1', 1, 2)]), 1).project;
     expect(p.tasks[2].outlineLevel).toBe(2);
+  });
+});
+
+describe('Uso risorse', () => {
+  it('distribuisce il lavoro per giorno e segna le sovrallocazioni', () => {
+    const p = sampleProject();
+    const rows = resourceUsageDetail(p, schedule(p));
+    const squadra = rows.find((r) => r.resourceId === 1)!;
+    expect(squadra.total).toBe(240);
+    // Recinzione (100%) e Baraccamenti (50%) si sovrappongono martedì e mercoledì.
+    expect(squadra.perDate.get('2027-01-12')).toBe(12);
+    expect([...squadra.overDates].sort()).toEqual(['2027-01-12', '2027-01-13']);
+    const cls = rows.find((r) => r.resourceId === 5)!;
+    expect(cls.total).toBe(40);
+    expect(cls.overDates.size).toBe(0);
+    expect(cls.assignments[0].perDate.get('2027-01-21')).toBe(5);
   });
 });

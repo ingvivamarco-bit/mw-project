@@ -22,10 +22,11 @@ import { PrintDialog } from './PrintDialog';
 import { preparePrint, type PrintOptions } from './print';
 import { Gantt, type Zoom } from './Gantt';
 import { ResourceSheet } from './ResourceSheet';
+import { ResourceUsage } from './ResourceUsage';
 import { TaskInfoDialog } from './TaskInfoDialog';
 import { ProjectDialog } from './ProjectDialog';
 
-type View = 'gantt' | 'risorse';
+type View = 'gantt' | 'risorse' | 'uso';
 
 /** Data odierna locale in formato ISO. */
 function todayISO(): string {
@@ -278,6 +279,16 @@ export default function App() {
             </button>
             <span className="group-label">Modifica</span>
           </div>
+          {view === 'uso' && (
+            <div className="group">
+              <select value={zoom} onChange={(e) => setZoom(e.target.value as Zoom)} title="Periodo">
+                <option value="giorni">Giorni</option>
+                <option value="settimane">Settimane</option>
+                <option value="mesi">Mesi</option>
+              </select>
+              <span className="group-label">Scala</span>
+            </div>
+          )}
           {view === 'gantt' && (
             <>
               <div className="group">
@@ -339,6 +350,9 @@ export default function App() {
           <button className={view === 'risorse' ? 'active' : ''} onClick={() => setView('risorse')}>
             Foglio risorse
           </button>
+          <button className={view === 'uso' ? 'active' : ''} onClick={() => setView('uso')}>
+            Uso risorse
+          </button>
         </nav>
         {view === 'gantt' ? (
           <div className="split" onMouseDown={(e) => e.target === e.currentTarget && setSelected(new Set())}>
@@ -365,8 +379,10 @@ export default function App() {
             </div>
             <Gantt project={project} sched={sched} rows={rows} selected={selected} zoom={zoom} showCritical={showCritical} onSelect={onSelect} />
           </div>
-        ) : (
+        ) : view === 'risorse' ? (
           <ResourceSheet project={project} sched={sched} apply={apply} />
+        ) : (
+          <ResourceUsage project={project} sched={sched} zoom={zoom} />
         )}
       </div>
 
