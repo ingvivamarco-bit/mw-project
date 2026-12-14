@@ -172,6 +172,22 @@ export function TaskInfoDialog({ project, sched, taskId, onClose, apply }: Props
               />
             </div>
             <div className="form-row">
+              <label>Ritardo livellamento:</label>
+              <input
+                type="number"
+                min={0}
+                step={1}
+                style={{ width: 70 }}
+                disabled={st.isSummary || draft.constraint.type === 'MSO'}
+                value={draft.levelingDelay ?? 0}
+                onChange={(e) => {
+                  const v = Math.max(0, Math.round(Number(e.target.value) || 0));
+                  setDraft({ ...draft, levelingDelay: v || undefined });
+                }}
+              />
+              <span className="muted">giorni lavorativi</span>
+            </div>
+            <div className="form-row">
               <label>Codice WBS:</label>
               <span>{st.wbs}</span>
             </div>
