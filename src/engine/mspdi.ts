@@ -8,7 +8,7 @@
  */
 import { XMLParser } from 'fast-xml-parser';
 import type { ConstraintType, Dependency, LinkType, Project, ProjectCalendar, Resource, ResourceType, Task } from './types';
-import { addDays, parseISO } from './calendar';
+import { addDays, parseISO, WorkCalendar } from './calendar';
 import { schedule } from './scheduler';
 
 // ---------------------------------------------------------------------------
@@ -38,6 +38,8 @@ const RES_CAL_OFFSET = 1000;
 
 /** Formato durata "giorni" e formato ritardo "giorni". */
 const FORMAT_DAYS = 7;
+/** Giorni trascorsi (di calendario), l'unico formato che Project usa per il ritardo di livellamento. */
+const FORMAT_ELAPSED_DAYS = 8;
 
 // ---------------------------------------------------------------------------
 // Esportazione
@@ -74,6 +76,7 @@ function endOfDay(hours: number): string {
 
 export function exportMSPDI(project: Project): string {
   const sched = schedule(project);
+  const workCal = new WorkCalendar(project.calendar, project.start);
   const hours = project.calendar.hoursPerDay;
   const minutesPerDay = Math.round(hours * 60);
   const eod = endOfDay(hours);
@@ -170,8 +173,12 @@ export function exportMSPDI(project: Project): string {
     if (t.constraint.type !== 'ASAP' && t.constraint.date) {
       parts.push(tag('ConstraintDate', `${t.constraint.date}T${t.constraint.type === 'FNET' ? eod : '08:00:00'}`));
     }
-    if (t.levelingDelay && !st.isSummary) {
-      parts.push(tag('LevelingDelay', t.levelingDelay * minutesPerDay * 10), tag('LevelingDelayFormat', FORMAT_DAYS));
+    if (st.levelingDelay > 0 && !st.isSummary) {
+      // Project accetta il ritardo di livellamento solo in giorni trascorsi (formato 8): si
+      // scrivono i giorni di calendario tra l'inizio senza livellamento e quello livellato.
+      const before = workCal.dateOf(st.earlyStart - st.levelingDelay);
+      const elapsedDays = Math.round((parseISO(st.startDate).getTime() - parseISO(before).getTime()) / 86400000);
+      parts.push(tag('LevelingDelay', elapsedDays * 1440 * 10), tag('LevelingDelayFormat', FORMAT_ELAPSED_DAYS));
     }
     if (t.notes) parts.push(tag('Notes', t.notes));
     for (const d of t.predecessors) {
@@ -205,6 +212,8 @@ export function exportMSPDI(project: Project): string {
       tag('CostPerUse', r.costPerUse),
     );
     parts.push(tag('CalendarUID', RES_CAL_OFFSET + r.id));
+    // Senza questo flag Project tratta le risorse di costo come risorse di lavoro.
+    if (r.type === 'cost') parts.push(tag('IsCostResource', true));
     push(`<Resource>${parts.join('')}</Resource>`);
   });
   push('</Resources>');
@@ -343,6 +352,7 @@ export function importMSPDI(xml: string): ImportResult {
   let manual = 0;
   let unsupportedConstraints = 0;
   let elapsedLags = 0;
+  const elapsedDelays = new Map<number, number>();
   const tasks: Task[] = rawTasks.map((t) => {
     const isSummary = bool(t.Summary);
     const hours = durationToHours(str(t.Duration));
@@ -384,7 +394,10 @@ export function importMSPDI(xml: string): ImportResult {
     const delayFormat = num(t.LevelingDelayFormat, 8);
     const elapsed = delayFormat % 2 === 0 && delayFormat >= 4 && delayFormat <= 14;
     const delay = Math.round(num(t.LevelingDelay) / 10 / (elapsed ? 1440 : minutesPerDay));
-    if (delay > 0 && !isSummary) task.levelingDelay = delay;
+    if (delay > 0 && !isSummary) {
+      if (elapsed) elapsedDelays.set(task.id, delay);
+      else task.levelingDelay = delay;
+    }
     // Baseline principale (Number 0); i costi in MSPDI sono in centesimi.
     const bl = arr(t.Baseline).find((b) => num(b.Number, 0) === 0);
     if (bl && datePart(bl.Start) && datePart(bl.Finish)) {
@@ -409,7 +422,7 @@ export function importMSPDI(xml: string): ImportResult {
     const uid = num(r.UID, NaN);
     const id = Number.isInteger(uid) && uid > 0 ? uid : 100000 + i;
     resUid.set(str(r.UID), id);
-    const type = RES_FROM_MS[num(r.Type, 1)] ?? 'work';
+    const type = bool(r.IsCostResource) ? 'cost' : (RES_FROM_MS[num(r.Type, 1)] ?? 'work');
     const res: Resource = {
       id,
       name: str(r.Name),
@@ -438,5 +451,37 @@ export function importMSPDI(xml: string): ImportResult {
   }
 
   const start = datePart(p.StartDate) || datePart(rawTasks[0]?.Start) || new Date().toISOString().slice(0, 10);
-  return { project: { name, start, calendar, tasks, resources }, warnings };
+  const project: Project = { name, start, calendar, tasks, resources };
+  if (elapsedDelays.size) applyElapsedDelays(project, elapsedDelays);
+  return { project, warnings };
+}
+
+/**
+ * Converte i ritardi di livellamento in giorni trascorsi (come li salva Project) in giorni
+ * lavorativi: l'attività parte dal primo giorno lavorativo dopo "inizio senza ritardo +
+ * giorni di calendario". L'inizio senza ritardo dipende dai predecessori già spostati, per
+ * questo si ricalcola finché le date non cambiano più.
+ */
+function applyElapsedDelays(project: Project, elapsedDays: Map<number, number>): void {
+  const cal = new WorkCalendar(project.calendar, project.start);
+  const minStart = new Map<number, number>();
+  for (let i = 0; i <= elapsedDays.size + 1; i++) {
+    const s = schedule(project, { minStart });
+    let changed = false;
+    for (const [id, days] of elapsedDays) {
+      const st = s.tasks.get(id);
+      if (!st) continue;
+      const target = cal.indexOnOrAfter(addDays(cal.dateOf(st.earlyStart - st.levelingDelay), days));
+      if (minStart.get(id) !== target) {
+        minStart.set(id, target);
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  const s = schedule(project, { minStart });
+  for (const t of project.tasks) {
+    const d = s.tasks.get(t.id)?.levelingDelay ?? 0;
+    if (d > 0) t.levelingDelay = d;
+  }
 }

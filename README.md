@@ -67,3 +67,4 @@ L'installer viene compilato anche da GitHub Actions (workflow *Installer Windows
 - Collegamenti da/verso attività di riepilogo: supportati FI e II verso un riepilogo, FI e FF da un riepilogo.
 - Il livellamento sposta intere attività: non le interrompe e non riduce le unità assegnate.
 - I file `.mpp` non si aprono direttamente: da Project salvarli prima in formato XML.
+- Importando in Project un XML con risorse di costo, Project riconosce la risorsa ma azzera l'importo dell'assegnazione: va reinserito in Project. In senso inverso (da Project a MW Project) gli importi arrivano.

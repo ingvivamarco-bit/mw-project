@@ -84,16 +84,25 @@ describe('XML di Microsoft Project (MSPDI)', () => {
     expect(xml).toContain('<ResourceUID>5</ResourceUID><Finish>2027-02-01T17:00:00</Finish><Start>2027-01-21T08:00:00</Start><Units>40</Units><Work>PT40H0M0S</Work>');
   });
 
-  it('conserva il ritardo di livellamento', () => {
+  it('conserva il ritardo di livellamento in giorni trascorsi, come lo legge Project', () => {
     const leveled = levelResources(sampleProject()).project;
     const xml = exportMSPDI(leveled);
-    expect(xml).toContain('<LevelingDelay>9600</LevelingDelay><LevelingDelayFormat>7</LevelingDelayFormat>');
+    // Baraccamenti: da mar 12/01 a gio 14/01 = 2 giorni trascorsi (2 × 1440 min × 10).
+    expect(xml).toContain('<LevelingDelay>28800</LevelingDelay><LevelingDelayFormat>8</LevelingDelayFormat>');
     const back = importMSPDI(xml).project;
     expect(back.tasks.find((t) => t.id === 3)!.levelingDelay).toBe(2);
     expect(schedule(back).projectFinish).toBe(schedule(leveled).projectFinish);
-    // Formato predefinito di Project: giorni trascorsi (2 gt = 2 × 1440 min × 10 = 28800).
-    const elapsed = xml.replace('<LevelingDelay>9600</LevelingDelay><LevelingDelayFormat>7</LevelingDelayFormat>', '<LevelingDelay>28800</LevelingDelay><LevelingDelayFormat>8</LevelingDelayFormat>');
-    expect(importMSPDI(elapsed).project.tasks.find((t) => t.id === 3)!.levelingDelay).toBe(2);
+  });
+
+  it('converte i giorni trascorsi attraverso il fine settimana', () => {
+    const p = sampleProject();
+    // Maturazione getto parte mar 02/02: 4 giorni lavorativi di ritardo portano a lun 08/02 (6 giorni trascorsi).
+    p.tasks.find((t) => t.id === 7)!.levelingDelay = 4;
+    const xml = exportMSPDI(p);
+    expect(xml).toContain('<LevelingDelay>86400</LevelingDelay><LevelingDelayFormat>8</LevelingDelayFormat>');
+    const back = importMSPDI(xml).project;
+    expect(back.tasks.find((t) => t.id === 7)!.levelingDelay).toBe(4);
+    expect(schedule(back).tasks.get(7)!.startDate).toBe('2027-02-08');
   });
 
   it('conserva la baseline e scrive i costi in centesimi come Project', () => {
@@ -103,6 +112,7 @@ describe('XML di Microsoft Project (MSPDI)', () => {
     const withBl = setBaseline(p, schedule(p), '2026-12-14');
     const xml = exportMSPDI(withBl);
     expect(xml).toContain('<ResourceUID>7</ResourceUID><Cost>150000</Cost>');
+    expect(xml).toMatch(/<Resource><UID>7<\/UID>.*?<IsCostResource>1<\/IsCostResource><\/Resource>/);
     expect(xml).toContain('<Baseline><Number>0</Number><Start>2027-01-11T08:00:00</Start><Finish>2027-01-13T17:00:00</Finish>');
     const back = importMSPDI(xml).project;
     expect(back.tasks[1].assignments.find((a) => a.resourceId === 7)!.units).toBe(1500);
