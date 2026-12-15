@@ -84,3 +84,55 @@ describe('Modelli di progetto', () => {
     expect(() => tasksFromOutline('A | 1 | 5')).toThrow();
   });
 });
+
+describe('Budget e costo realizzato', () => {
+  it('valore pianificato, acquisito ed effettivo alla data di stato', async () => {
+    const { costAnalysis, defaultCalendar, schedule, setBaseline, parseEuro } = await import('../src/engine');
+    const base = {
+      name: 'ev',
+      start: '2027-03-01',
+      calendar: defaultCalendar(2026, 3),
+      resources: [{ id: 1, name: 'Squadra', type: 'work' as const, initials: '', group: '', maxUnits: 1, standardRate: 10, costPerUse: 0 }],
+      tasks: [
+        { id: 1, name: 'Fase', duration: 0, outlineLevel: 1, predecessors: [], constraint: { type: 'ASAP' as const }, percentComplete: 0, assignments: [], budget: 1000 },
+        { id: 2, name: 'A', duration: 10, outlineLevel: 2, predecessors: [], constraint: { type: 'ASAP' as const }, percentComplete: 0, assignments: [{ resourceId: 1, units: 1 }] },
+      ],
+    };
+    // 10 g × 8 h × 10 €/h = 800 €
+    let p = setBaseline(base, schedule(base), '2027-03-01');
+    p = { ...p, statusDate: '2027-03-05', tasks: p.tasks.map((t) => (t.id === 2 ? { ...t, percentComplete: 25 } : t)) };
+    let a = costAnalysis(p, schedule(p), '2027-01-01');
+    expect(a.total.bac).toBe(800);
+    expect(a.total.pv).toBeCloseTo(400); // 5 giorni su 10
+    expect(a.total.ev).toBeCloseTo(200);
+    expect(a.total.ac).toBeCloseTo(200);
+    expect(a.total.spi).toBeCloseTo(0.5);
+    expect(a.total.cpi).toBeCloseTo(1);
+    expect(a.rows.get(1)!.budget).toBe(1000);
+    // La durata raddoppia: il costo previsto sale a 1600, CPI 0,5 e stima a finire 1600.
+    p = { ...p, tasks: p.tasks.map((t) => (t.id === 2 ? { ...t, duration: 20 } : t)) };
+    a = costAnalysis(p, schedule(p), '2027-01-01');
+    expect(a.total.cost).toBe(1600);
+    expect(a.total.ac).toBeCloseTo(400);
+    expect(a.total.cpi).toBeCloseTo(0.5);
+    expect(a.total.eac).toBeCloseTo(1600);
+    expect(a.curve[a.curve.length - 1].planned).toBeCloseTo(1600);
+    expect(a.curve[a.curve.length - 1].baseline).toBeCloseTo(800);
+    expect(parseEuro('12.500,50')).toBe(12500.5);
+    expect(parseEuro('€ 1.000')).toBe(1000);
+    expect(parseEuro('800')).toBe(800);
+    expect(parseEuro('')).toBeNull();
+    expect(parseEuro('abc')).toBeNaN();
+  });
+  it('i modelli di budget e costo realizzato hanno i dati attesi', async () => {
+    const { PROJECT_TEMPLATES, costAnalysis, schedule } = await import('../src/engine');
+    const b = PROJECT_TEMPLATES.find((t) => t.id === 'budget')!.create('2027-03-01');
+    const ab = costAnalysis(b, schedule(b), '2027-03-01');
+    expect(ab.total.budget).toBe(633000);
+    expect(ab.total.cost).toBe(611000);
+    const e = PROJECT_TEMPLATES.find((t) => t.id === 'costo-realizzato')!.create('2027-03-01');
+    const ae = costAnalysis(e, schedule(e), '2027-03-01');
+    expect(ae.total.spi!).toBeLessThan(1);
+    expect(ae.total.cpi!).toBeLessThan(1);
+  });
+});

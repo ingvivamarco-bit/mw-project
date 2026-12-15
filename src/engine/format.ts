@@ -79,3 +79,12 @@ export function todayISO(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+
+/** Legge un importo scritto all'italiana ("12.500,50", "€ 1.000", "800") o vuoto (null). NaN se non valido. */
+export function parseEuro(text: string): number | null {
+  const t = text.replace(/[€\s]/g, '');
+  if (!t) return null;
+  const normalized = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, '') : t;
+  const n = Number(normalized);
+  return Number.isFinite(n) && n >= 0 ? n : NaN;
+}

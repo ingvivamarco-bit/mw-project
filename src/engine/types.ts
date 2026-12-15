@@ -48,6 +48,8 @@ export interface Task {
   levelingDelay?: number;
   /** Piano di riferimento (baseline) salvato con "Imposta baseline". */
   baseline?: TaskBaseline;
+  /** Budget assegnato (€): su un riepilogo vale per tutto il ramo. */
+  budget?: number;
 }
 
 export interface TaskBaseline {
@@ -99,6 +101,8 @@ export interface Project {
   resources: Resource[];
   /** Data in cui è stata salvata la baseline (ISO). */
   baselineSavedOn?: string;
+  /** Data di stato per il costo realizzato (ISO); se assente si usa la data odierna. */
+  statusDate?: string;
   /** Opzioni di visualizzazione salvate con il progetto. */
   view?: ViewSettings;
   /** Dati del cartiglio per la stampa come elaborato. */

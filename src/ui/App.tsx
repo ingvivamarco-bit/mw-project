@@ -28,6 +28,7 @@ import { downloadProject, fileBaseName, readProjectFile, saveTextFile, stripFile
 import { TaskTable, tableWidth, layoutOf } from './TaskTable';
 import { PrintDialog, type PrintRequest } from './PrintDialog';
 import { NewProjectDialog, nextMonday } from './NewProjectDialog';
+import { CostView } from './CostView';
 import { preparePrint } from './print';
 import { Gantt, type Zoom } from './Gantt';
 import { ResourceSheet } from './ResourceSheet';
@@ -35,7 +36,7 @@ import { ResourceUsage } from './ResourceUsage';
 import { TaskInfoDialog } from './TaskInfoDialog';
 import { ProjectDialog } from './ProjectDialog';
 
-type View = 'gantt' | 'risorse' | 'uso';
+type View = 'gantt' | 'risorse' | 'uso' | 'costi';
 
 export default function App() {
   const { project, apply, undo, redo, canUndo, canRedo } = useProjectStore();
@@ -494,6 +495,9 @@ export default function App() {
           <button className={view === 'uso' ? 'active' : ''} onClick={() => setView('uso')}>
             Uso risorse
           </button>
+          <button className={view === 'costi' ? 'active' : ''} onClick={() => setView('costi')}>
+            Costi
+          </button>
         </nav>
         {view === 'gantt' ? (
           <div className="split" onMouseDown={(e) => e.target === e.currentTarget && setSelected(new Set())}>
@@ -523,6 +527,8 @@ export default function App() {
           </div>
         ) : view === 'risorse' ? (
           <ResourceSheet project={project} sched={sched} apply={apply} />
+        ) : view === 'costi' ? (
+          <CostView project={project} sched={sched} apply={apply} />
         ) : (
           <ResourceUsage project={project} sched={sched} zoom={zoom} />
         )}
