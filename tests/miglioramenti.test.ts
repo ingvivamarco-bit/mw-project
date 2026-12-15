@@ -63,3 +63,24 @@ describe('Import: riepilogo dei campi ignorati', () => {
     expect(warnings.some((w) => w.includes('1 attività disattivate'))).toBe(true);
   });
 });
+
+describe('Modelli di progetto', () => {
+  it('ogni modello si crea e si programma senza errori', async () => {
+    const { PROJECT_TEMPLATES, schedule, validateProject } = await import('../src/engine');
+    for (const t of PROJECT_TEMPLATES) {
+      const p = t.create('2027-03-01');
+      expect(validateProject(p), t.id).toBe(true);
+      expect(p.tasks.length, t.id).toBeGreaterThan(5);
+      const s = schedule(p);
+      expect(s.projectDuration, t.id).toBeGreaterThan(10);
+      expect(s.projectStart, t.id).toBe('2027-03-01');
+    }
+  });
+  it('legge rientri, durate e predecessori', async () => {
+    const { tasksFromOutline } = await import('../src/engine');
+    const tasks = tasksFromOutline('Fase\n  A | 3\n  B | 2 | 2II+1g\n');
+    expect(tasks.map((t) => t.outlineLevel)).toEqual([1, 2, 2]);
+    expect(tasks[2].predecessors).toEqual([{ predecessorId: 2, type: 'SS', lag: 1 }]);
+    expect(() => tasksFromOutline('A | 1 | 5')).toThrow();
+  });
+});
