@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   deleteTasks,
-  emptyProject,
   formatCurrency,
   formatDateIT,
   formatDuration,
@@ -9,7 +8,6 @@ import {
   insertTask,
   linkTasks,
   outdentTasks,
-  sampleProject,
   schedule,
   exportMSPDI,
   importMSPDI,
@@ -29,6 +27,7 @@ import {
 import { downloadProject, fileBaseName, readProjectFile, saveTextFile, stripFileName, useProjectStore } from './store';
 import { TaskTable, tableWidth, layoutOf } from './TaskTable';
 import { PrintDialog, type PrintRequest } from './PrintDialog';
+import { NewProjectDialog, nextMonday } from './NewProjectDialog';
 import { preparePrint } from './print';
 import { Gantt, type Zoom } from './Gantt';
 import { ResourceSheet } from './ResourceSheet';
@@ -63,6 +62,7 @@ export default function App() {
   const [printDialog, setPrintDialog] = useState(false);
   const [printCompact, setPrintCompact] = useState(false);
   const [printTitleBlock, setPrintTitleBlock] = useState(true);
+  const [newDialog, setNewDialog] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const xmlRef = useRef<HTMLInputElement>(null);
   const [importReport, setImportReport] = useState<{ name: string; tasks: number; resources: number; warnings: string[] } | null>(null);
@@ -195,7 +195,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement).tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || infoTask !== null || projectDialog || printDialog || importReport || confirmReplace) return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || infoTask !== null || projectDialog || printDialog || importReport || confirmReplace || newDialog) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
         e.preventDefault();
         setView('gantt');
@@ -263,16 +263,8 @@ export default function App() {
         </div>
         <div className="toolbar">
           <div className="group">
-            <button
-              onClick={() =>
-                askReplace('Creare un nuovo progetto vuoto', () => {
-                  apply(() => emptyProject(todayISO()));
-                  setOpenedFile(null);
-                })
-              }
-              title="Nuovo progetto vuoto (annullabile con Ctrl+Z)"
-            >
-              Nuovo
+            <button onClick={() => setNewDialog(true)} title="Nuovo progetto: vuoto, da file o da un modello">
+              Nuovo…
             </button>
             <button onClick={() => askReplace('Aprire un altro progetto', () => fileRef.current?.click())}>Apri…</button>
             <button onClick={save} title="Salva su file (Ctrl+S)">
@@ -286,17 +278,6 @@ export default function App() {
               title="Stampa o salva in PDF (Ctrl+P)"
             >
               Stampa
-            </button>
-            <button
-              onClick={() =>
-                askReplace('Caricare il progetto di esempio', () => {
-                  apply(() => sampleProject());
-                  setOpenedFile(null);
-                })
-              }
-              title="Carica il progetto di esempio (annullabile con Ctrl+Z)"
-            >
-              Esempio
             </button>
             <button
               onClick={() => askReplace('Importare un file di Microsoft Project', () => xmlRef.current?.click())}
@@ -605,6 +586,27 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+      {newDialog && (
+        <NewProjectDialog
+          replacing={project.tasks.length > 0}
+          defaultStart={nextMonday(todayISO())}
+          onCreate={(p) => {
+            setNewDialog(false);
+            apply(() => p);
+            setOpenedFile(null);
+            setCollapsed(new Set());
+          }}
+          onOpenFile={() => {
+            setNewDialog(false);
+            fileRef.current?.click();
+          }}
+          onImportXml={() => {
+            setNewDialog(false);
+            xmlRef.current?.click();
+          }}
+          onClose={() => setNewDialog(false)}
+        />
       )}
       {confirmReplace && (
         <div className="modal-backdrop" onMouseDown={() => setConfirmReplace(null)}>

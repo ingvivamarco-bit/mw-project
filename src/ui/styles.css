@@ -180,3 +180,18 @@ select, input { font: inherit; }
 
 /* Nomi a capo: fino a due righe */
 .tr.wrap .name-cell .cell { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.25; height: auto; max-height: 100%; overflow: hidden; }
+
+/* Schermata Nuovo */
+.new-dialog { width: min(1040px, 96vw); max-height: 92vh; display: flex; flex-direction: column; }
+.new-dialog .tab-body { overflow: auto; }
+.new-top { display: flex; gap: 12px; align-items: stretch; }
+.new-start { margin-left: auto; display: flex; flex-direction: column; justify-content: center; gap: 6px; max-width: 240px; }
+.new-start label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
+.tpl-section { margin: 16px 0 8px; font-weight: 600; color: var(--green-dark); border-bottom: 1px solid #ddd; padding-bottom: 4px; }
+.tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 12px; }
+.tpl-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px; width: 196px; min-height: 96px; text-align: left; background: #fff; border: 1px solid #d0d0d0; border-radius: 4px; cursor: pointer; }
+.tpl-grid .tpl-card { width: auto; }
+.tpl-card:hover { border-color: var(--green); box-shadow: 0 0 0 1px var(--green); }
+.tpl-card small { color: #666; font-size: 11px; line-height: 1.3; }
+.tpl-icon { font-size: 26px; color: var(--green); line-height: 1; height: 40px; display: flex; align-items: center; }
+.tpl-preview { background: #fafafa; border: 1px solid #eee; width: 100%; }
