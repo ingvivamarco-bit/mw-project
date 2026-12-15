@@ -119,6 +119,25 @@ describe('XML di Microsoft Project (MSPDI)', () => {
     expect(back.tasks.map((t) => t.baseline)).toEqual(withBl.tasks.map((t) => t.baseline));
   });
 
+  it('decodifica i riferimenti numerici e non raddoppia l\'escape degli apostrofi', () => {
+    const p = sampleProject();
+    p.tasks[1].name = "Pulizia dell'area";
+    const xml = exportMSPDI(p).replace('Pulizia dell&apos;area', 'Pulizia dell&#x27;area');
+    const back = importMSPDI(xml).project;
+    expect(back.tasks[1].name).toBe("Pulizia dell'area");
+    expect(exportMSPDI(back)).toContain('<Name>Pulizia dell&apos;area</Name>');
+    expect(exportMSPDI(back)).not.toContain('&amp;#');
+  });
+
+  it("scrive l'assegnazione vuota di Project per le attività senza risorse", () => {
+    const xml = exportMSPDI(sampleProject());
+    // Maturazione getto (id 7, 5 g) non ha risorse.
+    expect(xml).toContain('<TaskUID>7</TaskUID><ResourceUID>-65535</ResourceUID><Finish>2027-02-08T17:00:00</Finish><Start>2027-02-02T08:00:00</Start><Units>1</Units><Work>PT40H0M0S</Work>');
+    expect(xml).toContain('<ManualDuration>PT40H0M0S</ManualDuration>');
+    // L'assegnazione vuota non diventa una risorsa all'importazione.
+    expect(importMSPDI(xml).project.tasks.find((t) => t.id === 7)!.assignments).toEqual([]);
+  });
+
   it('rifiuta file che non sono di Project', () => {
     expect(() => importMSPDI('<html><body/></html>')).toThrow();
   });
