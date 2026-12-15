@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer } from 'react';
-import { sampleProject, validateProject, type Project } from '../engine';
+import { safeFileName, sampleProject, validateProject, type Project } from '../engine';
 
 const STORAGE_KEY = 'mw-project:current';
 const MAX_HISTORY = 100;
@@ -69,21 +69,29 @@ export function useProjectStore() {
 
 import './print';
 
-export function projectFileName(p: Project): string {
-  return `${p.name.replace(/[^\w\- ]+/g, '').trim() || 'progetto'}.mwp.json`;
+/** Nome base proposto per i file: quello del file aperto o il titolo senza caratteri speciali. */
+export function fileBaseName(p: Project, openedFile: string | null): string {
+  return openedFile ? openedFile : safeFileName(p.name);
+}
+
+/** Toglie cartella ed estensione (.mwp.json, .json, .xml, .pdf) da un nome o percorso di file. */
+export function stripFileName(pathOrName: string): string {
+  const name = pathOrName.split(/[\\/]/).pop() ?? pathOrName;
+  return name.replace(/\.(mwp\.json|json|xml|pdf)$/i, '');
 }
 
 /**
  * Salva il progetto su file. Nella versione desktop usa la finestra "Salva con nome";
  * nel browser scarica il file. Restituisce il percorso salvato (desktop) o null.
  */
-export async function downloadProject(p: Project): Promise<string | null> {
+export async function downloadProject(p: Project, baseName: string): Promise<string | null> {
   const json = JSON.stringify(p, null, 2);
-  if (window.mwDesktop) return window.mwDesktop.saveProject(projectFileName(p), json);
+  const fileName = `${baseName}.mwp.json`;
+  if (window.mwDesktop) return window.mwDesktop.saveProject(fileName, json);
   const blob = new Blob([json], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = projectFileName(p);
+  a.download = fileName;
   a.click();
   // Il browser può leggere il file anche dopo il clic (es. mentre chiede dove salvarlo).
   setTimeout(() => URL.revokeObjectURL(a.href), 60_000);

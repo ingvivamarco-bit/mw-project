@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { Project, ScheduleResult, Task } from '../engine';
-import { addDays, dayLetterIT, monthLabelIT, parseISO, weekLabelIT, WorkCalendar, formatDateIT, formatDuration } from '../engine';
-import { ROW_HEIGHT } from './TaskTable';
+import { addDays, dayLetterIT, monthLabelIT, parseISO, weekLabelIT, WorkCalendar, formatDateIT, formatDuration, formatRelativeDay } from '../engine';
+import { rowHeightOf } from './TaskTable';
 
 export type Zoom = 'giorni' | 'settimane' | 'mesi';
 const DAY_WIDTH: Record<Zoom, number> = { giorni: 22, settimane: 8, mesi: 2.5 };
@@ -26,7 +26,11 @@ function daysBetween(a: string, b: string): number {
 
 export function Gantt({ project, sched, rows, selected, zoom, showCritical, showBaseline = false, onSelect }: Props) {
   const dayW = DAY_WIDTH[zoom];
+  const ROW_HEIGHT = rowHeightOf(project);
+  const relative = !!project.view?.relativeDays;
+  const hideLinks = !!project.view?.hideLinks;
   const cal = useMemo(() => new WorkCalendar(project.calendar, project.start), [project.calendar, project.start]);
+  const showDate = (iso: string) => (relative ? formatRelativeDay(cal.indexOnOrAfter(iso)) : formatDateIT(iso));
 
   // Intervallo visualizzato: da una settimana prima dell'inizio a due settimane dopo la fine.
   const from = addDays(sched.projectStart < project.start ? sched.projectStart : project.start, -7 - ((parseISO(project.start).getUTCDay() + 6) % 7));
@@ -43,7 +47,25 @@ export function Gantt({ project, sched, rows, selected, zoom, showCritical, show
   // Intestazione a due livelli.
   const top: { label: string; x: number; w: number }[] = [];
   const bottom: { label: string; x: number; w: number }[] = [];
-  if (zoom === 'giorni') {
+  if (relative) {
+    // Scala senza date (cronoprogrammi PFTE): settimane e giorni lavorativi da inizio lavori.
+    const week0 = addDays(sched.projectStart, -((parseISO(sched.projectStart).getUTCDay() + 6) % 7));
+    const weekNo = (d: string) => Math.floor(daysBetween(week0, d) / 7) + 1;
+    for (const d of days) {
+      const monday = parseISO(d).getUTCDay() === 1 || d === from;
+      const n = weekNo(d);
+      if (zoom === 'giorni') {
+        if (monday && n >= 1) top.push({ label: `Settimana ${n}`, x: x(d), w: 7 * dayW });
+        if (cal.isWorkingDay(d) && d >= sched.projectStart) bottom.push({ label: String(cal.indexOnOrAfter(d) + 1), x: x(d), w: dayW });
+      } else if (zoom === 'settimane') {
+        if (monday && n >= 1 && (n - 1) % 4 === 0) top.push({ label: `Settimane ${n}-${n + 3}`, x: x(d), w: 0 });
+        if (monday && n >= 1) bottom.push({ label: `S${n}`, x: x(d), w: 7 * dayW });
+      } else {
+        if (monday && n >= 1 && (n - 1) % 13 === 0) top.push({ label: `Settimane ${n}-${n + 12}`, x: x(d), w: 0 });
+        if (monday && n >= 1 && (n - 1) % 4 === 0) bottom.push({ label: `S${n}`, x: x(d), w: 0 });
+      }
+    }
+  } else if (zoom === 'giorni') {
     for (const d of days) {
       if (parseISO(d).getUTCDay() === 1 || d === from) top.push({ label: weekLabelIT(d), x: x(d), w: 7 * dayW });
       bottom.push({ label: dayLetterIT(d), x: x(d), w: dayW });
@@ -98,10 +120,10 @@ export function Gantt({ project, sched, rows, selected, zoom, showCritical, show
         {rows.map((t, i) =>
           selected.has(t.id) ? <rect key={`s${t.id}`} x={0} y={i * ROW_HEIGHT} width={width} height={ROW_HEIGHT} fill="var(--row-selected)" /> : null,
         )}
-        {today >= from && today <= to && <line x1={x(today)} x2={x(today)} y1={0} y2={height} stroke="var(--today)" strokeDasharray="4 3" />}
+        {!relative && today >= from && today <= to && <line x1={x(today)} x2={x(today)} y1={0} y2={height} stroke="var(--today)" strokeDasharray="4 3" />}
 
         {/* Collegamenti */}
-        {rows.flatMap((t) =>
+        {!hideLinks && rows.flatMap((t) =>
           t.predecessors.map((dep) => {
             const a = sched.tasks.get(dep.predecessorId);
             const b = sched.tasks.get(t.id);
@@ -148,7 +170,7 @@ export function Gantt({ project, sched, rows, selected, zoom, showCritical, show
             const bx1 = x(b.finish) + dayW;
             return (
               <rect key={`b${t.id}`} x={bx0} y={y + ROW_HEIGHT - 8} width={Math.max(2, bx1 - bx0)} height={4} fill="var(--baseline)">
-                <title>{`Baseline: ${formatDateIT(b.start)} → ${formatDateIT(b.finish)} (${formatDuration(b.duration)})`}</title>
+                <title>{`Baseline: ${showDate(b.start)} → ${showDate(b.finish)} (${formatDuration(b.duration)})`}</title>
               </rect>
             );
           })}
@@ -159,7 +181,7 @@ export function Gantt({ project, sched, rows, selected, zoom, showCritical, show
           const y = i * ROW_HEIGHT;
           const x0 = x(st.startDate);
           const x1 = x(st.finishDate) + dayW;
-          const tip = `${t.name}\n${formatDateIT(st.startDate)} → ${formatDateIT(st.finishDate)}\nDurata: ${formatDuration(st.duration)} · Margine totale: ${formatDuration(st.totalSlack)}`;
+          const tip = `${t.name}\n${showDate(st.startDate)} → ${showDate(st.finishDate)}\nDurata: ${formatDuration(st.duration)} · Margine totale: ${formatDuration(st.totalSlack)}`;
           if (st.isSummary) {
             return (
               <g key={t.id} onMouseDown={(e) => onSelect(t.id, e)}>
@@ -183,7 +205,7 @@ export function Gantt({ project, sched, rows, selected, zoom, showCritical, show
                 <title>{tip}</title>
                 <path d={`M${cx},${cy - 7} L${cx + 7},${cy} L${cx},${cy + 7} L${cx - 7},${cy} Z`} fill={showCritical && st.critical ? 'var(--critical)' : 'var(--milestone)'} />
                 <text x={cx + 10} y={cy + 4} className="bar-label">
-                  {formatDateIT(st.startDate).slice(4, 9)}
+                  {relative ? showDate(st.startDate) : formatDateIT(st.startDate).slice(4, 9)}
                 </text>
               </g>
             );
