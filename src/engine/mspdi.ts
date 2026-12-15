@@ -138,29 +138,48 @@ export function exportMSPDI(project: Project): string {
 
   // Attività (UID 0 = attività di riepilogo del progetto)
   push('<Tasks>');
-  push(
-    `<Task>${tag('UID', 0)}${tag('ID', 0)}${tag('Name', project.name)}${tag('OutlineNumber', '0')}${tag('OutlineLevel', 0)}` +
-      `${tag('Summary', true)}${tag('Start', `${sched.projectStart}T08:00:00`)}${tag('Finish', `${sched.projectFinish}T${eod}`)}` +
-      `${tag('Duration', hoursToDuration(sched.projectDuration * hours))}${tag('DurationFormat', FORMAT_DAYS)}</Task>`,
-  );
+  // Attività 0 (riepilogo di progetto) con i campi che scrive Project.
+  {
+    const ps = `${sched.projectStart}T08:00:00`;
+    const pf = `${sched.projectFinish}T${eod}`;
+    const pd = hoursToDuration(sched.projectDuration * hours);
+    push(
+      `<Task>${tag('UID', 0)}${tag('ID', 0)}${tag('Name', project.name)}${tag('Active', true)}${tag('Manual', false)}${tag('Type', 0)}${tag('IsNull', false)}` +
+        `${tag('WBS', '0')}${tag('OutlineNumber', '0')}${tag('OutlineLevel', 0)}${tag('Priority', 500)}${tag('Start', ps)}${tag('Finish', pf)}${tag('Duration', pd)}` +
+        `${tag('ManualStart', ps)}${tag('ManualFinish', pf)}${tag('ManualDuration', pd)}${tag('DurationFormat', FORMAT_DAYS)}${tag('Work', 'PT0H0M0S')}` +
+        `${tag('EffortDriven', false)}${tag('Estimated', false)}${tag('Milestone', false)}${tag('Summary', true)}${tag('ConstraintType', 0)}${tag('CalendarUID', -1)}</Task>`,
+    );
+  }
   for (const t of project.tasks) {
     const st = sched.tasks.get(t.id)!;
+    const start = `${st.startDate}T08:00:00`;
+    const finish = `${st.finishDate}T${st.isMilestone && st.duration === 0 ? '08:00:00' : eod}`;
+    const duration = hoursToDuration(st.duration * hours);
     // L'ordine degli elementi segue lo schema MSPDI, come nei file salvati da Project.
     const parts = [
       tag('UID', t.id),
       tag('ID', st.row),
       tag('Name', t.name),
+      tag('Active', true),
       tag('Manual', false),
       tag('Type', 0),
       tag('IsNull', false),
       tag('WBS', st.wbs),
       tag('OutlineNumber', st.wbs),
       tag('OutlineLevel', t.outlineLevel),
-      tag('Start', `${st.startDate}T08:00:00`),
-      tag('Finish', `${st.finishDate}T${st.isMilestone && st.duration === 0 ? '08:00:00' : eod}`),
-      tag('Duration', hoursToDuration(st.duration * hours)),
+      tag('Priority', 500),
+      tag('Start', start),
+      tag('Finish', finish),
+      tag('Duration', duration),
+      // Come nei file di Project: senza questi campi Project può azzerare la durata delle
+      // attività senza predecessori né risorse.
+      tag('ManualStart', start),
+      tag('ManualFinish', finish),
+      tag('ManualDuration', duration),
       tag('DurationFormat', FORMAT_DAYS),
+      tag('Work', hoursToDuration(st.work)),
       tag('EffortDriven', false),
+      tag('Estimated', false),
       tag('Milestone', st.isMilestone),
       tag('Summary', st.isSummary),
       tag('Critical', st.critical),
@@ -225,6 +244,16 @@ export function exportMSPDI(project: Project): string {
   for (const t of project.tasks) {
     const st = sched.tasks.get(t.id)!;
     if (st.isSummary) continue;
+    // Come fa Project, un'attività senza risorse ha un'assegnazione "vuota" (risorsa -65535)
+    // con lavoro pari alla durata: senza, Project azzera la durata delle attività senza
+    // risorse né predecessori.
+    if (!t.assignments.some((a) => resById.has(a.resourceId))) {
+      push(
+        `<Assignment>${tag('UID', uid++)}${tag('TaskUID', t.id)}${tag('ResourceUID', -65535)}${tag('Finish', `${st.finishDate}T${st.duration === 0 ? '08:00:00' : eod}`)}` +
+          `${tag('Start', `${st.startDate}T08:00:00`)}${tag('Units', 1)}${tag('Work', hoursToDuration(st.duration * hours))}</Assignment>`,
+      );
+      continue;
+    }
     for (const a of t.assignments) {
       const r = resById.get(a.resourceId);
       if (!r) continue;
@@ -276,7 +305,8 @@ export function durationToHours(text: string): number {
 
 export function importMSPDI(xml: string): ImportResult {
   const warnings: string[] = [];
-  const parser = new XMLParser({ ignoreAttributes: true, parseTagValue: false, trimValues: true, isArray: (name) => ARRAYS.has(name) });
+  // htmlEntities: decodifica anche i riferimenti numerici (&#x27; per l'apostrofo, ecc.).
+  const parser = new XMLParser({ ignoreAttributes: true, parseTagValue: false, trimValues: true, htmlEntities: true, isArray: (name) => ARRAYS.has(name) });
   let doc: X;
   try {
     doc = parser.parse(xml) as X;
