@@ -8,6 +8,10 @@ import { defaultCalendar } from './calendar';
 import { makeTask } from './operations';
 import { parsePredecessorText } from './links';
 import { sampleProject } from './sample';
+import { schedule } from './scheduler';
+import { setBaseline } from './baseline';
+import { WorkCalendar } from './calendar';
+import type { Resource } from './types';
 
 export interface ProjectTemplate {
   id: string;
@@ -219,6 +223,72 @@ Documentazione amministrativa ed economica
   Scadenza di presentazione | 0 | 13
 `;
 
+const BUDGET = `
+A - Lavori
+  Allestimento cantiere e opere provvisionali | 10
+  Demolizioni e rimozioni | 15 | 2
+  Opere strutturali | 40 | 3
+  Impianti | 30 | 4II+20g
+  Finiture | 30 | 4II+30g
+B - Oneri della sicurezza
+  Apprestamenti, DPI collettivi e coordinamento | 95 | 2II
+C - Somme a disposizione
+  Direzione lavori e coordinamento in esecuzione | 95 | 2II
+  Collaudi | 10 | 6
+  Imprevisti | 1 | 6
+  Fine lavori | 0 | 11;12
+`;
+
+const costRes = (id: number, name: string, group: string): Resource => ({ id, name, type: 'cost', initials: '', group, maxUnits: 1, standardRate: 0, costPerUse: 0 });
+
+/** Budget per voci del quadro economico, con importi a corpo assegnati come risorse di costo. */
+function budgetProject(start: string): Project {
+  const p = fromOutline('Budget di commessa', BUDGET)(start);
+  p.resources = [
+    costRes(1, 'Opere edili', 'Lavori'),
+    costRes(2, 'Opere strutturali', 'Lavori'),
+    costRes(3, 'Impianti', 'Lavori'),
+    costRes(4, 'Oneri della sicurezza', 'Sicurezza'),
+    costRes(5, 'Spese tecniche', 'Somme a disposizione'),
+    costRes(6, 'Imprevisti', 'Somme a disposizione'),
+  ];
+  const amounts: Record<number, [number, number]> = {
+    2: [1, 35000],
+    3: [1, 48000],
+    4: [2, 210000],
+    5: [3, 125000],
+    6: [1, 95000],
+    8: [4, 18000],
+    10: [5, 52000],
+    11: [5, 8000],
+    12: [6, 20000],
+  };
+  const budgets: Record<number, number> = { 1: 520000, 7: 18000, 9: 95000 };
+  p.tasks = p.tasks.map((t) => ({
+    ...t,
+    ...(amounts[t.id] ? { assignments: [{ resourceId: amounts[t.id][0], units: amounts[t.id][1] }] } : {}),
+    ...(budgets[t.id] !== undefined ? { budget: budgets[t.id] } : {}),
+  }));
+  return p;
+}
+
+/** Cantiere con baseline e avanzamento: fondazioni più lunghe del previsto, data di stato a metà. */
+function earnedValueProject(start: string): Project {
+  let p: Project = { ...sampleProject(start), name: 'Costo realizzato - cantiere in corso' };
+  p = setBaseline(p, schedule(p), start);
+  const progress: Record<number, number> = { 2: 100, 3: 100, 5: 100, 6: 70 };
+  p.tasks = p.tasks.map((t) => ({
+    ...t,
+    ...(progress[t.id] !== undefined ? { percentComplete: progress[t.id] } : {}),
+    ...(t.id === 6 ? { duration: 11 } : {}),
+    ...(t.id === 4 ? { budget: 40000 } : {}),
+    ...(t.id === 1 ? { budget: 5000 } : {}),
+    ...(t.id === 11 ? { budget: 2500 } : {}),
+  }));
+  const cal = new WorkCalendar(p.calendar, p.start);
+  return { ...p, statusDate: cal.dateOf(15) };
+}
+
 export const PROJECT_TEMPLATES: ProjectTemplate[] = [
   {
     id: 'nuova-costruzione',
@@ -261,6 +331,18 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
     name: "Gara d'appalto",
     description: 'Preparazione di offerta tecnica, documenti amministrativi e caricamento sul portale.',
     create: fromOutline("Offerta per gara d'appalto", GARA),
+  },
+  {
+    id: 'budget',
+    name: 'Creazione budget',
+    description: 'Budget per voci del quadro economico (lavori, sicurezza, somme a disposizione) con importi a corpo.',
+    create: budgetProject,
+  },
+  {
+    id: 'costo-realizzato',
+    name: 'Costo realizzato',
+    description: 'Cantiere in corso con baseline e avanzamento: valore acquisito, SPI, CPI e stima a finire.',
+    create: earnedValueProject,
   },
   {
     id: 'esempio',
