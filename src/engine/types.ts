@@ -99,6 +99,31 @@ export interface Project {
   resources: Resource[];
   /** Data in cui è stata salvata la baseline (ISO). */
   baselineSavedOn?: string;
+  /** Opzioni di visualizzazione salvate con il progetto. */
+  view?: ViewSettings;
+  /** Dati del cartiglio per la stampa come elaborato. */
+  titleBlock?: TitleBlock;
+}
+
+export interface ViewSettings {
+  /** Mostra giorni lavorativi da inizio lavori (g1, g2…) al posto delle date (cronoprogrammi PFTE). */
+  relativeDays?: boolean;
+  /** Nasconde le frecce dei collegamenti nel Gantt (i predecessori restano). */
+  hideLinks?: boolean;
+  /** Larghezza della colonna "Nome attività" in px. */
+  nameWidth?: number;
+  /** Nome attività su due righe. */
+  wrapNames?: boolean;
+}
+
+export interface TitleBlock {
+  /** Codice elaborato, es. LEX0003-PRV-CRONOPROG-XX-PR-H-C00001. */
+  code?: string;
+  title?: string;
+  revision?: string;
+  /** Data ISO. */
+  date?: string;
+  signature?: string;
 }
 
 /** Risultato del calcolo per una singola attività. */

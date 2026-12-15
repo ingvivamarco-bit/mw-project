@@ -442,6 +442,26 @@ export function importMSPDI(xml: string): ImportResult {
     return task;
   });
   if (manual) warnings.push(`${manual} attività a programmazione manuale importate come automatiche`);
+  // Campi presenti nel file che MW Project non gestisce: un riepilogo con il numero di attività coinvolte.
+  const ignored: [string, (t: X) => boolean][] = [
+    ['campi personalizzati (Testo1, Numero1… / ExtendedAttribute)', (t) => t.ExtendedAttribute !== undefined],
+    ['date effettive di inizio/fine (avanzamento reale)', (t) => !!str(t.ActualStart) || !!str(t.ActualFinish)],
+    ['scadenze', (t) => !!str(t.Deadline)],
+    ['baseline da 1 a 10', (t) => arr(t.Baseline).some((b) => num(b.Number, 0) > 0)],
+    ['costi fissi', (t) => num(t.FixedCost) > 0],
+    ['collegamenti ipertestuali', (t) => !!str(t.Hyperlink) || !!str(t.HyperlinkAddress)],
+    ['calendari di attività diversi da quello del progetto', (t) => str(t.CalendarUID) !== '' && str(t.CalendarUID) !== '-1' && str(t.CalendarUID) !== str(p.CalendarUID ?? '1')],
+  ];
+  for (const [label, test] of ignored) {
+    const n = rawTasks.filter(test).length;
+    if (n) warnings.push(`Non importati: ${label} in ${n} attività`);
+  }
+  const resCalExceptions = arr((p.Calendars as X | undefined)?.Calendar).filter(
+    (c) => !bool(c.IsBaseCalendar) && arr((c.Exceptions as X | undefined)?.Exception).length > 0,
+  ).length;
+  if (resCalExceptions) warnings.push(`Non importate: eccezioni nei calendari di ${resCalExceptions} risorse (ferie, giorni non lavorativi personali)`);
+  const inactive = rawTasks.filter((t) => str(t.Active) === '0').length;
+  if (inactive) warnings.push(`${inactive} attività disattivate in Project importate come attive`);
   if (elapsedLags) warnings.push(`${elapsedLags} ritardi in tempo trascorso convertiti in giorni lavorativi`);
   void unsupportedConstraints;
 

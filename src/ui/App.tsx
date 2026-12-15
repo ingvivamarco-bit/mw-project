@@ -14,6 +14,9 @@ import {
   exportMSPDI,
   importMSPDI,
   levelResources,
+  WorkCalendar,
+  formatRelativeDay,
+  todayISO,
   setBaseline,
   clearBaseline,
   hasBaseline,
@@ -23,10 +26,10 @@ import {
   unlinkTasks,
   type Task,
 } from '../engine';
-import { downloadProject, projectFileName, readProjectFile, saveTextFile, useProjectStore } from './store';
-import { TaskTable, tableWidth } from './TaskTable';
-import { PrintDialog } from './PrintDialog';
-import { preparePrint, type PrintOptions } from './print';
+import { downloadProject, fileBaseName, readProjectFile, saveTextFile, stripFileName, useProjectStore } from './store';
+import { TaskTable, tableWidth, layoutOf } from './TaskTable';
+import { PrintDialog, type PrintRequest } from './PrintDialog';
+import { preparePrint } from './print';
 import { Gantt, type Zoom } from './Gantt';
 import { ResourceSheet } from './ResourceSheet';
 import { ResourceUsage } from './ResourceUsage';
@@ -34,12 +37,6 @@ import { TaskInfoDialog } from './TaskInfoDialog';
 import { ProjectDialog } from './ProjectDialog';
 
 type View = 'gantt' | 'risorse' | 'uso';
-
-/** Data odierna locale in formato ISO. */
-function todayISO(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
 
 export default function App() {
   const { project, apply, undo, redo, canUndo, canRedo } = useProjectStore();
@@ -55,8 +52,17 @@ export default function App() {
   const [fileError, setFileError] = useState('');
   const [savedTo, setSavedTo] = useState('');
   const [notice, setNotice] = useState('');
+  /** Nome (senza estensione) del file aperto o salvato, proposto in Salva ed Esporta. */
+  const [openedFile, setOpenedFile] = useState<string | null>(null);
+  /** Azione che sostituisce il progetto aperto, in attesa di conferma. */
+  const [confirmReplace, setConfirmReplace] = useState<{ label: string; run: () => void } | null>(null);
+  const askReplace = (label: string, run: () => void) => {
+    if (project.tasks.length === 0) run();
+    else setConfirmReplace({ label, run });
+  };
   const [printDialog, setPrintDialog] = useState(false);
   const [printCompact, setPrintCompact] = useState(false);
+  const [printTitleBlock, setPrintTitleBlock] = useState(true);
   const fileRef = useRef<HTMLInputElement>(null);
   const xmlRef = useRef<HTMLInputElement>(null);
   const [importReport, setImportReport] = useState<{ name: string; tasks: number; resources: number; warnings: string[] } | null>(null);
@@ -108,29 +114,38 @@ export default function App() {
 
   const save = async () => {
     try {
-      const path = await downloadProject(project);
-      if (path) setSavedTo(path);
+      const path = await downloadProject(project, fileBaseName(project, openedFile));
+      if (path) {
+        setSavedTo(path);
+        setOpenedFile(stripFileName(path));
+      }
       setFileError('');
     } catch (err) {
       setFileError(`Salvataggio non riuscito: ${(err as Error).message}`);
     }
   };
 
-  const runPrint = (opts: PrintOptions & { compact: boolean }, mode: 'print' | 'pdf') => {
+  const runPrint = (opts: PrintRequest, mode: 'print' | 'pdf') => {
     setPrintDialog(false);
     setPrintCompact(opts.compact);
+    setPrintTitleBlock(opts.showTitleBlock);
+    if (JSON.stringify(opts.titleBlock) !== JSON.stringify(project.titleBlock ?? {})) apply((p) => ({ ...p, titleBlock: opts.titleBlock }));
     // Attende che la tabella sia ridisegnata con le colonne scelte prima di misurare.
     setTimeout(async () => {
       const gantt = document.querySelector('.gantt-body');
-      const width = tableWidth(opts.compact, withBaseline) + (gantt ? Number(gantt.getAttribute('width')) : 0);
-      const restore = preparePrint(opts, width);
+      const width = tableWidth(layoutOf(project, opts.compact, withBaseline)) + (gantt ? Number(gantt.getAttribute('width')) : 0);
+      const header = document.querySelector('.print-header') as HTMLElement | null;
+      const split = document.querySelector('.split') as HTMLElement | null;
+      // Altezza del contenuto (righe e intestazioni) e spazio fisso del cartiglio, che non viene ridotto.
+      const height = split ? split.scrollHeight : 0;
+      const restore = preparePrint(opts, width, height, header && opts.showTitleBlock ? 130 : 30);
       const done = () => {
         restore();
         setPrintCompact(false);
       };
       try {
         if (mode === 'pdf' && window.mwDesktop?.exportPdf) {
-          const path = await window.mwDesktop.exportPdf(projectFileName(project).replace(/\.mwp\.json$/, '.pdf'));
+          const path = await window.mwDesktop.exportPdf(`${fileBaseName(project, openedFile)}.pdf`);
           if (path) setSavedTo(path);
           done();
         } else {
@@ -153,6 +168,7 @@ export default function App() {
       setCollapsed(new Set());
       setFileError('');
       setImportReport({ name: f.name, tasks: p.tasks.length, resources: p.resources.length, warnings });
+      setOpenedFile(stripFileName(f.name));
     } catch (err) {
       setFileError((err as Error).message);
     }
@@ -160,7 +176,7 @@ export default function App() {
 
   const exportXml = async () => {
     try {
-      const name = projectFileName(project).replace(/\.mwp\.json$/, '.xml');
+      const name = `${fileBaseName(project, openedFile)}.xml`;
       const path = await saveTextFile(name, exportMSPDI(project), 'XML di Microsoft Project', 'xml', 'application/xml');
       if (path) setSavedTo(path);
       setFileError('');
@@ -179,7 +195,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement).tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || infoTask !== null || projectDialog || printDialog || importReport) return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || infoTask !== null || projectDialog || printDialog || importReport || confirmReplace) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
         e.preventDefault();
         setView('gantt');
@@ -208,6 +224,7 @@ export default function App() {
     try {
       const p = await readProjectFile(f);
       apply(() => p);
+      setOpenedFile(stripFileName(f.name));
       setSelected(new Set());
       setCollapsed(new Set());
       setFileError('');
@@ -219,6 +236,17 @@ export default function App() {
   const withBaseline = hasBaseline(project);
   const variance = useMemo(() => (withBaseline ? baselineVariance(project, sched) : undefined), [withBaseline, project, sched]);
   const finishVar = withBaseline ? projectFinishVariance(project, sched) : null;
+
+  /** Cambia un'opzione di visualizzazione salvata nel progetto (annullabile). */
+  const setView_ = (patch: Partial<NonNullable<typeof project.view>>) =>
+    apply((p) => {
+      const view = { ...p.view, ...patch };
+      for (const k of Object.keys(view) as (keyof typeof view)[]) if (view[k] === undefined) delete view[k];
+      return { ...p, view: Object.keys(view).length ? view : undefined };
+    });
+  const relative = !!project.view?.relativeDays;
+  const projCal = useMemo(() => new WorkCalendar(project.calendar, project.start), [project.calendar, project.start]);
+  const showDate = (iso: string) => (relative ? formatRelativeDay(projCal.indexOnOrAfter(iso)) : formatDateIT(iso));
 
   const totalCost = [...sched.tasks.values()].filter((t) => !t.isSummary).reduce((s, t) => s + t.cost, 0);
   const globalIssues = sched.issues.filter((i) => i.taskId === null);
@@ -235,10 +263,18 @@ export default function App() {
         </div>
         <div className="toolbar">
           <div className="group">
-            <button onClick={() => apply(() => emptyProject(todayISO()))} title="Nuovo progetto vuoto (annullabile con Ctrl+Z)">
+            <button
+              onClick={() =>
+                askReplace('Creare un nuovo progetto vuoto', () => {
+                  apply(() => emptyProject(todayISO()));
+                  setOpenedFile(null);
+                })
+              }
+              title="Nuovo progetto vuoto (annullabile con Ctrl+Z)"
+            >
               Nuovo
             </button>
-            <button onClick={() => fileRef.current?.click()}>Apri…</button>
+            <button onClick={() => askReplace('Aprire un altro progetto', () => fileRef.current?.click())}>Apri…</button>
             <button onClick={save} title="Salva su file (Ctrl+S)">
               Salva
             </button>
@@ -251,10 +287,21 @@ export default function App() {
             >
               Stampa
             </button>
-            <button onClick={() => apply(() => sampleProject())} title="Carica il progetto di esempio (annullabile con Ctrl+Z)">
+            <button
+              onClick={() =>
+                askReplace('Caricare il progetto di esempio', () => {
+                  apply(() => sampleProject());
+                  setOpenedFile(null);
+                })
+              }
+              title="Carica il progetto di esempio (annullabile con Ctrl+Z)"
+            >
               Esempio
             </button>
-            <button onClick={() => xmlRef.current?.click()} title="Apre un file salvato da Microsoft Project come Formato XML (*.xml)">
+            <button
+              onClick={() => askReplace('Importare un file di Microsoft Project', () => xmlRef.current?.click())}
+              title="Apre un file salvato da Microsoft Project come Formato XML (*.xml)"
+            >
               Importa da Project…
             </button>
             <button onClick={exportXml} title="Salva in Formato XML, apribile con Microsoft Project">
@@ -357,6 +404,15 @@ export default function App() {
                 <label className="check">
                   <input type="checkbox" checked={showCritical} onChange={(e) => setShowCritical(e.target.checked)} /> Attività critiche
                 </label>
+                <label className="check" title="Mostra i collegamenti nel Gantt; togliendo la spunta le frecce spariscono ma i predecessori restano">
+                  <input type="checkbox" checked={!project.view?.hideLinks} onChange={(e) => setView_({ hideLinks: !e.target.checked || undefined })} /> Frecce
+                </label>
+                <label className="check" title="Cronoprogramma senza date: giorni lavorativi da inizio lavori (g1, g2…) e scala in settimane">
+                  <input type="checkbox" checked={!!project.view?.relativeDays} onChange={(e) => setView_({ relativeDays: e.target.checked || undefined })} /> Giorni da inizio lavori
+                </label>
+                <label className="check" title="Nome attività su due righe">
+                  <input type="checkbox" checked={!!project.view?.wrapNames} onChange={(e) => setView_({ wrapNames: e.target.checked || undefined })} /> Nomi a capo
+                </label>
                 <span className="group-label">Formato</span>
               </div>
             </>
@@ -403,13 +459,49 @@ export default function App() {
         </div>
       </header>
 
-      <div className="print-header">
-        <strong>{project.name}</strong>
-        <span>
-          Inizio {formatDateIT(sched.projectStart)} · Fine {formatDateIT(sched.projectFinish)} · Durata {formatDuration(sched.projectDuration)}
-        </span>
-        <span>Stampato il {formatDateIT(todayISO())}</span>
-      </div>
+      {printTitleBlock ? (
+        <div className="print-header title-block">
+          <table className="tb-table">
+            <tbody>
+              <tr>
+                <th>Codice</th>
+                <td className="tb-code">{project.titleBlock?.code || '—'}</td>
+                <th>Rev.</th>
+                <td>{project.titleBlock?.revision || '—'}</td>
+                <th>Data</th>
+                <td>{project.titleBlock?.date ? formatDateIT(project.titleBlock.date) : formatDateIT(todayISO())}</td>
+              </tr>
+              <tr>
+                <th>Titolo</th>
+                <td colSpan={3} className="tb-title">{project.titleBlock?.title || project.name}</td>
+                <th>Firma</th>
+                <td className="tb-sign">{project.titleBlock?.signature ?? ''}</td>
+              </tr>
+              <tr>
+                <th>Durata</th>
+                <td colSpan={5}>
+                  {relative
+                    ? `${sched.projectDuration} giorni lavorativi (da g1 a g${sched.projectDuration})`
+                    : `${formatDuration(sched.projectDuration)} · dal ${formatDateIT(sched.projectStart)} al ${formatDateIT(sched.projectFinish)}`}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <div className="legend">
+            <strong>Legenda</strong>
+            <span><i className="lg-bar" /> Attività</span>
+            {showCritical && <span><i className="lg-bar critical" /> Attività critica</span>}
+            <span><i className="lg-summary" /> Riepilogo</span>
+            <span><i className="lg-milestone" /> Cardine</span>
+            {withBaseline && <span><i className="lg-baseline" /> Baseline</span>}
+            {!project.view?.hideLinks && <span><i className="lg-link" /> Collegamento</span>}
+          </div>
+        </div>
+      ) : (
+        <div className="print-header">
+          <strong>{project.name}</strong>
+        </div>
+      )}
       <div className="main">
         <nav className="view-bar">
           <button className={view === 'gantt' ? 'active' : ''} onClick={() => setView('gantt')}>
@@ -424,7 +516,7 @@ export default function App() {
         </nav>
         {view === 'gantt' ? (
           <div className="split" onMouseDown={(e) => e.target === e.currentTarget && setSelected(new Set())}>
-            <div className="sticky-left" style={{ width: tableWidth(printCompact, withBaseline) }}>
+            <div className="sticky-left" style={{ width: 'max-content', minWidth: tableWidth(layoutOf(project, printCompact, withBaseline)) }}>
               <TaskTable
                 project={project}
                 sched={sched}
@@ -456,8 +548,8 @@ export default function App() {
       </div>
 
       <footer className="status-bar">
-        <span>Inizio: {formatDateIT(sched.projectStart)}</span>
-        <span>Fine: {formatDateIT(sched.projectFinish)}</span>
+        <span>Inizio: {showDate(sched.projectStart)}</span>
+        <span>Fine: {showDate(sched.projectFinish)}</span>
         <span>Durata: {formatDuration(sched.projectDuration)}</span>
         {finishVar !== null && (
           <span className={finishVar > 0 ? 'warn' : ''} title={project.baselineSavedOn ? `Baseline del ${formatDateIT(project.baselineSavedOn)}` : undefined}>
@@ -465,7 +557,7 @@ export default function App() {
           </span>
         )}
         <span>Attività: {project.tasks.length}</span>
-        <span>Costo: {formatCurrency(totalCost)}</span>
+        {(totalCost > 0 || project.resources.length > 0) && <span>Costo: {formatCurrency(totalCost)}</span>}
         {fileError && <span className="warn">⚠ {fileError}</span>}
         {notice && (
           <span className="notice" onClick={() => setNotice('')} title="Clic per chiudere">
@@ -514,7 +606,32 @@ export default function App() {
           </div>
         </div>
       )}
-      {printDialog && <PrintDialog canExportPdf={!!window.mwDesktop?.exportPdf} onPrint={runPrint} onClose={() => setPrintDialog(false)} />}
+      {confirmReplace && (
+        <div className="modal-backdrop" onMouseDown={() => setConfirmReplace(null)}>
+          <div className="modal" style={{ width: 460 }} onMouseDown={(e) => e.stopPropagation()}>
+            <div className="modal-title">{confirmReplace.label}</div>
+            <div className="tab-body" style={{ minHeight: 0 }}>
+              <p>
+                Il progetto aperto, <strong>{project.name}</strong>, verrà sostituito. Se non l'hai salvato puoi recuperarlo subito dopo con Ctrl+Z.
+              </p>
+            </div>
+            <div className="modal-actions">
+              <button
+                className="primary"
+                onClick={() => {
+                  const run = confirmReplace.run;
+                  setConfirmReplace(null);
+                  run();
+                }}
+              >
+                Continua
+              </button>
+              <button onClick={() => setConfirmReplace(null)}>Annulla</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {printDialog && <PrintDialog projectName={project.name} titleBlock={project.titleBlock} canExportPdf={!!window.mwDesktop?.exportPdf} onPrint={runPrint} onClose={() => setPrintDialog(false)} />}
       {projectDialog && <ProjectDialog project={project} onClose={() => setProjectDialog(false)} apply={apply} />}
     </div>
   );

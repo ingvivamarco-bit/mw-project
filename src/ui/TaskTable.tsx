@@ -1,5 +1,9 @@
+import { useState } from 'react';
 import type { Project, ScheduleResult, Task } from '../engine';
 import {
+  WorkCalendar,
+  formatRelativeDay,
+  parseRelativeDay,
   formatAssignments,
   formatDateIT,
   formatDuration,
@@ -13,6 +17,23 @@ import {
 import { EditableCell } from './EditableCell';
 
 export const ROW_HEIGHT = 26;
+/** Altezza delle righe con il nome attività su due righe. */
+export const ROW_HEIGHT_WRAP = 40;
+
+export function rowHeightOf(p: Project): number {
+  return p.view?.wrapNames ? ROW_HEIGHT_WRAP : ROW_HEIGHT;
+}
+
+export interface TableLayout {
+  compact?: boolean;
+  baseline?: boolean;
+  nameWidth?: number;
+  relative?: boolean;
+}
+
+export function layoutOf(p: Project, compact = false, baseline = false): TableLayout {
+  return { compact, baseline, nameWidth: p.view?.nameWidth, relative: !!p.view?.relativeDays };
+}
 
 interface Props {
   project: Project;
@@ -53,13 +74,19 @@ export const BASELINE_COLUMNS = [
 /** Colonne nascoste nella stampa "solo colonne principali". */
 const SECONDARY = new Set(['preds', 'res', 'pct', 'slack', 'bfinish', 'fvar']);
 
-export function visibleColumns(compact: boolean, baseline = false) {
-  const all = baseline ? [...COLUMNS, ...BASELINE_COLUMNS] : COLUMNS;
+export function visibleColumns({ compact = false, baseline = false, nameWidth, relative = false }: TableLayout = {}) {
+  const all = (baseline ? [...COLUMNS, ...BASELINE_COLUMNS] : COLUMNS).map((c) => {
+    if (c.key === 'name' && nameWidth) return { ...c, width: nameWidth };
+    if (relative && c.key === 'start') return { ...c, label: 'Giorno inizio', width: 76 };
+    if (relative && c.key === 'finish') return { ...c, label: 'Giorno fine', width: 76 };
+    if (relative && c.key === 'bfinish') return { ...c, label: 'Fine baseline', width: 76 };
+    return c;
+  });
   return compact ? all.filter((c) => !SECONDARY.has(c.key)) : all;
 }
 
-export function tableWidth(compact = false, baseline = false): number {
-  return visibleColumns(compact, baseline).reduce((s, c) => s + c.width, 0);
+export function tableWidth(layout: TableLayout = {}): number {
+  return visibleColumns(layout).reduce((s, c) => s + c.width, 0);
 }
 
 function formatVariance(v: number): string {
@@ -69,15 +96,42 @@ function formatVariance(v: number): string {
 export function TaskTable({ project, sched, rows, selected, collapsed, issuesByTask, onSelect, onToggleCollapse, onOpenInfo, apply, compact = false, variance }: Props) {
   const rowOf = (id: number) => sched.tasks.get(id)?.row;
   const baseline = !!variance;
-  const columns = visibleColumns(compact, baseline);
+  const layout = layoutOf(project, compact, baseline);
+  const [dragWidth, setDragWidth] = useState<number | null>(null);
+  const columns = visibleColumns(dragWidth !== null ? { ...layout, nameWidth: dragWidth } : layout);
+  const relative = !!layout.relative;
+  const rowHeight = rowHeightOf(project);
+  const wrap = !!project.view?.wrapNames;
+  const cal = new WorkCalendar(project.calendar, project.start);
+  const showDate = (iso: string) => (relative ? formatRelativeDay(cal.indexOnOrAfter(iso)) : formatDateIT(iso));
+  const startResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const x0 = e.clientX;
+    const w0 = columns.find((c) => c.key === 'name')!.width;
+    let w = w0;
+    const move = (ev: MouseEvent) => {
+      w = Math.max(120, Math.min(900, Math.round(w0 + ev.clientX - x0)));
+      setDragWidth(w);
+    };
+    const up = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      setDragWidth(null);
+      if (w !== w0) apply((p) => ({ ...p, view: { ...p.view, nameWidth: w } }));
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  };
   const gridTemplate = columns.map((c) => `${c.width}px`).join(' ');
 
   return (
-    <div className={`task-table ${compact ? 'compact' : ''}`} style={{ width: tableWidth(compact, baseline) }}>
+    <div className={`task-table ${compact ? 'compact' : ''}`} style={{ width: columns.reduce((w, c) => w + c.width, 0) }}>
       <div className="thead" style={{ gridTemplateColumns: gridTemplate }}>
         {columns.map((c) => (
-          <div key={c.key} className="th">
+          <div key={c.key} className={`th ${c.key === 'name' ? 'resizable' : ''}`}>
             {c.label}
+            {c.key === 'name' && <span className="col-resizer" onMouseDown={startResize} onDoubleClick={() => apply((p) => ({ ...p, view: { ...p.view, nameWidth: undefined } }))} title="Trascina per cambiare la larghezza (doppio clic: larghezza standard)" />}
           </div>
         ))}
       </div>
@@ -88,8 +142,8 @@ export function TaskTable({ project, sched, rows, selected, collapsed, issuesByT
         return (
           <div
             key={t.id}
-            className={`tr ${isSel ? 'selected' : ''} ${st.isSummary ? 'summary' : ''} ${st.critical ? 'critical' : ''}`}
-            style={{ gridTemplateColumns: gridTemplate, height: ROW_HEIGHT }}
+            className={`tr ${isSel ? 'selected' : ''} ${st.isSummary ? 'summary' : ''} ${st.critical ? 'critical' : ''} ${wrap ? 'wrap' : ''}`}
+            style={{ gridTemplateColumns: gridTemplate, height: rowHeight }}
             onMouseDown={(e) => onSelect(t.id, e)}
           >
             <div className="cell rownum" onDoubleClick={() => onOpenInfo(t.id)} title="Doppio clic: Informazioni attività">
@@ -128,26 +182,28 @@ export function TaskTable({ project, sched, rows, selected, collapsed, issuesByT
               }
             />
             <EditableCell
-              value={formatDateIT(st.startDate)}
+              value={showDate(st.startDate)}
               title={t.constraint.type !== 'ASAP' ? 'Attività con vincolo di data' : undefined}
               display={
                 <>
                   {t.constraint.type !== 'ASAP' && <span className="constraint-icon">📌</span>}
-                  {formatDateIT(st.startDate)}
+                  {showDate(st.startDate)}
                 </>
               }
               onCommit={
                 st.isSummary
                   ? undefined
                   : (v) => {
-                      const iso = parseDateIT(v);
+                      // Con i giorni relativi si scrive "g12"; altrimenti una data.
+                      const rel = relative ? parseRelativeDay(v) : null;
+                      const iso = rel !== null ? cal.dateOf(rel) : parseDateIT(v);
                       if (!iso) return false;
                       // Come in Project: inserire una data di inizio imposta "Iniziare non prima del".
                       apply((p) => updateTask(p, t.id, { constraint: { type: 'SNET', date: iso } }));
                     }
               }
             />
-            <EditableCell value={formatDateIT(st.finishDate)} />
+            <EditableCell value={showDate(st.finishDate)} />
             <EditableCell
               value={formatPredecessors(t.predecessors, rowOf)}
               onCommit={(v) => {
@@ -182,7 +238,7 @@ export function TaskTable({ project, sched, rows, selected, collapsed, issuesByT
               }
             />
             <EditableCell value={formatDuration(st.totalSlack)} align="right" />
-            {baseline && <EditableCell value={t.baseline ? formatDateIT(t.baseline.finish) : ''} />}
+            {baseline && <EditableCell value={t.baseline ? showDate(t.baseline.finish) : ''} />}
             {baseline &&
               (() => {
                 const v = variance.get(t.id);
