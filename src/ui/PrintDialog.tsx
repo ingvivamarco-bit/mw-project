@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import type { TitleBlock } from '../engine';
 import { todayISO } from '../engine';
-import type { PaperSize, PrintOptions } from './print';
+import type { Orientation, PaperSize, PrintOptions } from './print';
 
-export type PrintRequest = PrintOptions & { compact: boolean; titleBlock: TitleBlock; showTitleBlock: boolean };
+export type PrintRequest = PrintOptions & { compact: boolean; titleBlock: TitleBlock; showTitleBlock: boolean; showLegend: boolean };
 
 interface Props {
   projectName: string;
@@ -18,7 +18,10 @@ export function PrintDialog({ projectName, titleBlock, canExportPdf, onPrint, on
   const [paper, setPaper] = useState<PaperSize>('A3');
   const [fit, setFit] = useState<'none' | 'width' | 'page'>('page');
   const [compact, setCompact] = useState(true);
+  const [orientation, setOrientation] = useState<Orientation>('landscape');
   const [showTitleBlock, setShowTitleBlock] = useState(true);
+  const [showLegend, setShowLegend] = useState(true);
+  const [pageNumbers, setPageNumbers] = useState(true);
   const [tb, setTb] = useState<TitleBlock>({
     code: titleBlock?.code ?? '',
     title: titleBlock?.title ?? projectName,
@@ -29,18 +32,21 @@ export function PrintDialog({ projectName, titleBlock, canExportPdf, onPrint, on
   const field = (key: keyof TitleBlock, label: string, type = 'text') => (
     <div className="form-row">
       <label>{label}</label>
-      <input type={type} value={tb[key] ?? ''} onChange={(e) => setTb({ ...tb, [key]: e.target.value })} disabled={!showTitleBlock} />
+      <input type={type} value={tb[key] ?? ''} onChange={(e) => setTb({ ...tb, [key]: e.target.value })}  />
     </div>
   );
   const footer = [tb.code, tb.title, tb.revision ? `Rev. ${tb.revision}` : ''].filter(Boolean).join(' · ');
   const req: PrintRequest = {
     paper,
+    orientation,
+    showLegend,
+    pageNumbers,
     fitWidth: fit !== 'none',
     onePage: fit === 'page',
     compact,
     titleBlock: tb,
     showTitleBlock,
-    footer: showTitleBlock ? footer : undefined,
+    footer: pageNumbers && footer ? footer : undefined,
   };
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
@@ -50,10 +56,15 @@ export function PrintDialog({ projectName, titleBlock, canExportPdf, onPrint, on
           <div className="form-row">
             <label>Formato foglio:</label>
             <select value={paper} onChange={(e) => setPaper(e.target.value as PaperSize)}>
-              <option value="A4">A4 orizzontale</option>
-              <option value="A3">A3 orizzontale</option>
-              <option value="A2">A2 orizzontale</option>
-              <option value="A1">A1 orizzontale</option>
+              <option value="A4">A4 (297 × 210 mm)</option>
+              <option value="A3">A3 (420 × 297 mm)</option>
+              <option value="A2">A2 (594 × 420 mm)</option>
+              <option value="A1">A1 (841 × 594 mm)</option>
+              <option value="A0">A0 (1189 × 841 mm)</option>
+            </select>
+            <select value={orientation} onChange={(e) => setOrientation(e.target.value as Orientation)}>
+              <option value="landscape">Orizzontale</option>
+              <option value="portrait">Verticale</option>
             </select>
           </div>
           <div className="form-row">
@@ -71,7 +82,13 @@ export function PrintDialog({ projectName, titleBlock, canExportPdf, onPrint, on
           </div>
           <div className="form-row">
             <label className="check">
-              <input type="checkbox" checked={showTitleBlock} onChange={(e) => setShowTitleBlock(e.target.checked)} /> Cartiglio, legenda e numeri di pagina
+              <input type="checkbox" checked={showTitleBlock} onChange={(e) => setShowTitleBlock(e.target.checked)} /> Cartiglio MW Project
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={showLegend} onChange={(e) => setShowLegend(e.target.checked)} /> Legenda
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={pageNumbers} onChange={(e) => setPageNumbers(e.target.checked)} /> Numeri di pagina e codice a piè di pagina
             </label>
           </div>
           {field('code', 'Codice elaborato:')}
@@ -80,7 +97,7 @@ export function PrintDialog({ projectName, titleBlock, canExportPdf, onPrint, on
           {field('date', 'Data:', 'date')}
           {field('signature', 'Firma / redatto da:')}
           <p className="hint">
-            I dati del cartiglio vengono salvati nel progetto. La scala cronologica è quella scelta in "Formato".
+            I dati del cartiglio vengono salvati nel progetto; il PDF prende il nome dal codice elaborato e viene proposto nella cartella del progetto. La scala cronologica è quella scelta in "Formato".
             {!canExportPdf && ' Per un PDF scegli "Salva come PDF" o "Microsoft Print to PDF" come stampante, con lo stesso formato del foglio.'}
           </p>
         </div>

@@ -84,10 +84,10 @@ export function stripFileName(pathOrName: string): string {
  * Salva il progetto su file. Nella versione desktop usa la finestra "Salva con nome";
  * nel browser scarica il file. Restituisce il percorso salvato (desktop) o null.
  */
-export async function downloadProject(p: Project, baseName: string): Promise<string | null> {
+export async function downloadProject(p: Project, baseName: string, folder?: string | null): Promise<string | null> {
   const json = JSON.stringify(p, null, 2);
   const fileName = `${baseName}.mwp.json`;
-  if (window.mwDesktop) return window.mwDesktop.saveProject(fileName, json);
+  if (window.mwDesktop) return window.mwDesktop.saveProject(fileName, json, folder);
   const blob = new Blob([json], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -105,12 +105,44 @@ export async function readProjectFile(file: File): Promise<Project> {
 }
 
 /** Salva un file di testo: finestra "Salva con nome" nel desktop, download nel browser. */
-export async function saveTextFile(name: string, content: string, filterName: string, extension: string, mime: string): Promise<string | null> {
-  if (window.mwDesktop?.saveTextFile) return window.mwDesktop.saveTextFile(name, content, filterName, extension);
+export async function saveTextFile(name: string, content: string, filterName: string, extension: string, mime: string, folder?: string | null): Promise<string | null> {
+  if (window.mwDesktop?.saveTextFile) return window.mwDesktop.saveTextFile(name, content, filterName, extension, folder);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([content], { type: mime }));
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
   return null;
+}
+
+/** Cartella di un percorso Windows o POSIX ("" se non c'è). */
+export function folderOf(fullPath: string): string {
+  const i = Math.max(fullPath.lastIndexOf('\\'), fullPath.lastIndexOf('/'));
+  return i > 0 ? fullPath.slice(0, i) : '';
+}
+
+const FILE_KEY = 'mw-project-file';
+
+/** Nome e cartella del file aperto, ricordati tra una sessione e l'altra. */
+export function loadOpenedFile(): { name: string | null; folder: string | null } {
+  try {
+    const v = JSON.parse(localStorage.getItem(FILE_KEY) ?? '{}');
+    return { name: typeof v.name === 'string' ? v.name : null, folder: typeof v.folder === 'string' ? v.folder : null };
+  } catch {
+    return { name: null, folder: null };
+  }
+}
+
+export function storeOpenedFile(name: string | null, folder: string | null): void {
+  try {
+    localStorage.setItem(FILE_KEY, JSON.stringify({ name, folder }));
+  } catch {
+    // archiviazione non disponibile: nessun problema, si propone Documenti
+  }
+}
+
+/** Nome del PDF: codice elaborato del cartiglio se presente, altrimenti il nome base del progetto. */
+export function pdfBaseName(p: Project, openedFile: string | null): string {
+  const code = p.titleBlock?.code?.trim();
+  return code ? safeFileName(code) : fileBaseName(p, openedFile);
 }

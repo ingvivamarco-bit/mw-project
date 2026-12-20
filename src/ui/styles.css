@@ -121,22 +121,6 @@ select, input { font: inherit; }
   .twisty-space { width: 4px; }
   .print-header { display: flex; gap: 24px; align-items: baseline; padding: 0 0 6px; border-bottom: 2px solid var(--green); margin-bottom: 6px; font-size: 12px; }
   .print-header strong { font-size: 15px; }
-  /* Cartiglio in fondo, a destra, come in una tavola. */
-  .print-header.title-block { order: 2; align-items: stretch; justify-content: flex-end; border-bottom: none; margin: 10px 0 0; break-inside: avoid; }
-  .tb-table { border-collapse: collapse; font-size: 12px; min-width: 60%; }
-  .tb-table th, .tb-table td { border: 1px solid #333; padding: 3px 8px; text-align: left; }
-  .tb-table th { background: #eef3ef; font-weight: 600; width: 1%; white-space: nowrap; }
-  .tb-code { font-weight: 700; font-family: Consolas, monospace; }
-  .tb-title { font-weight: 700; font-size: 14px; }
-  .tb-sign { min-width: 160px; height: 34px; }
-  .legend { order: -1; margin-right: 12px; display: flex; flex-direction: column; gap: 3px; border: 1px solid #333; padding: 4px 10px; font-size: 11px; }
-  .legend i { display: inline-block; vertical-align: middle; margin-right: 4px; }
-  .lg-bar { width: 26px; height: 9px; background: var(--bar); border-radius: 2px; }
-  .lg-bar.critical { background: var(--critical); }
-  .lg-summary { width: 26px; height: 5px; background: var(--summary); }
-  .lg-milestone { width: 9px; height: 9px; background: var(--milestone); transform: rotate(45deg); margin: 0 8px 0 6px !important; }
-  .lg-baseline { width: 26px; height: 4px; background: var(--baseline); }
-  .lg-link { width: 26px; height: 0; border-top: 1.5px solid var(--link); }
   .main { display: block; zoom: var(--print-zoom, 1); }
   /* Tabella e Gantt come un blocco unico: tra un foglio e l'altro vengono tagliati alla stessa altezza e restano allineati. */
   .split { overflow: visible; display: inline-flex; vertical-align: top; }
@@ -144,6 +128,25 @@ select, input { font: inherit; }
   .tr.selected { background: none; }
   .warn { display: none; }
 }
+
+/* Cartiglio e legenda di stampa (nascosti a video: .print-header ha display none fuori dalla stampa) */
+/* Cartiglio in fondo, a destra, come in una tavola. */
+@media print { .print-header.title-block { order: 2; } }
+.print-header.title-block { align-items: stretch; justify-content: flex-end; border-bottom: none; margin: 10px 0 0; break-inside: avoid; }
+.tb-table { border-collapse: collapse; font-size: 12px; min-width: 60%; }
+.tb-table th, .tb-table td { border: 1px solid #333; padding: 3px 8px; text-align: left; }
+.tb-table th { background: #eef3ef; font-weight: 600; width: 1%; white-space: nowrap; }
+.tb-code { font-weight: 700; font-family: Consolas, monospace; }
+.tb-title { font-weight: 700; font-size: 14px; }
+.tb-sign { min-width: 160px; height: 34px; }
+.legend { order: -1; margin-right: 12px; display: flex; flex-direction: column; gap: 3px; border: 1px solid #333; padding: 4px 10px; font-size: 11px; }
+.legend i { display: inline-block; vertical-align: middle; margin-right: 4px; }
+.lg-bar { width: 26px; height: 9px; background: var(--bar); border-radius: 2px; }
+.lg-bar.critical { background: var(--critical); }
+.lg-summary { width: 26px; height: 5px; background: var(--summary); }
+.lg-milestone { width: 9px; height: 9px; background: var(--milestone); transform: rotate(45deg); margin: 0 8px 0 6px !important; }
+.lg-baseline { width: 26px; height: 4px; background: var(--baseline); }
+.lg-link { width: 26px; height: 0; border-top: 1.5px solid var(--link); }
 
 /* Stampa "solo colonne principali": Predecessori, Risorse, % compl. e Margine sono le colonne dalla 7ª in poi. */
 .task-table.compact .tr > :nth-child(n + 7),

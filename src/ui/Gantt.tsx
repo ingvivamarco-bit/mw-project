@@ -32,37 +32,56 @@ export function Gantt({ project, sched, rows, selected, zoom, showCritical, show
   const cal = useMemo(() => new WorkCalendar(project.calendar, project.start), [project.calendar, project.start]);
   const showDate = (iso: string) => (relative ? formatRelativeDay(cal.indexOnOrAfter(iso)) : formatDateIT(iso));
 
-  // Intervallo visualizzato: da una settimana prima dell'inizio a due settimane dopo la fine.
-  const from = addDays(sched.projectStart < project.start ? sched.projectStart : project.start, -7 - ((parseISO(project.start).getUTCDay() + 6) % 7));
-  const to = addDays(sched.projectFinish, 21);
-  const totalDays = daysBetween(from, to) + 1;
+  // Intervallo visualizzato. Con i giorni da inizio lavori la scala ha solo i giorni lavorativi
+  // (sabati e festivi non occupano spazio) e un margine ridotto: il Gantt sta meglio in un foglio.
+  const i0 = relative ? cal.indexOnOrAfter(sched.projectStart) - 2 : 0;
+  const iEnd = relative ? cal.indexOnOrAfter(sched.projectFinish) + 3 : 0;
+  const from = relative
+    ? cal.dateOf(i0)
+    : addDays(sched.projectStart < project.start ? sched.projectStart : project.start, -7 - ((parseISO(project.start).getUTCDay() + 6) % 7));
+  const to = relative ? cal.dateOf(iEnd) : addDays(sched.projectFinish, 21);
+  const totalDays = relative ? iEnd - i0 + 1 : daysBetween(from, to) + 1;
   const width = totalDays * dayW;
   const height = rows.length * ROW_HEIGHT;
-  const x = (iso: string) => daysBetween(from, iso) * dayW;
+  const x = (iso: string) => (relative ? (cal.indexOnOrAfter(iso) - i0) * dayW : daysBetween(from, iso) * dayW);
   const rowIndex = new Map(rows.map((t, i) => [t.id, i]));
 
-  const days = Array.from({ length: totalDays }, (_, i) => addDays(from, i));
+  const days = relative ? Array.from({ length: totalDays }, (_, i) => cal.dateOf(i0 + i)) : Array.from({ length: totalDays }, (_, i) => addDays(from, i));
   const today = new Date().toISOString().slice(0, 10);
 
   // Intestazione a due livelli.
   const top: { label: string; x: number; w: number }[] = [];
+  /** Inizi di settimana (scala relativa): linee verticali leggere nel corpo del Gantt. */
+  const weekLines: number[] = [];
   const bottom: { label: string; x: number; w: number }[] = [];
   if (relative) {
-    // Scala senza date (cronoprogrammi PFTE): settimane e giorni lavorativi da inizio lavori.
+    // Scala senza date (cronoprogrammi PFTE): settimane di calendario e giorni lavorativi da inizio lavori.
     const week0 = addDays(sched.projectStart, -((parseISO(sched.projectStart).getUTCDay() + 6) % 7));
     const weekNo = (d: string) => Math.floor(daysBetween(week0, d) / 7) + 1;
-    for (const d of days) {
-      const monday = parseISO(d).getUTCDay() === 1 || d === from;
+    // Gruppi di giorni lavorativi consecutivi della stessa settimana.
+    const weeks: { n: number; x: number; w: number }[] = [];
+    days.forEach((d, i) => {
       const n = weekNo(d);
-      if (zoom === 'giorni') {
-        if (monday && n >= 1) top.push({ label: `Settimana ${n}`, x: x(d), w: 7 * dayW });
-        if (cal.isWorkingDay(d) && d >= sched.projectStart) bottom.push({ label: String(cal.indexOnOrAfter(d) + 1), x: x(d), w: dayW });
-      } else if (zoom === 'settimane') {
-        if (monday && n >= 1 && (n - 1) % 4 === 0) top.push({ label: `Settimane ${n}-${n + 3}`, x: x(d), w: 0 });
-        if (monday && n >= 1) bottom.push({ label: `S${n}`, x: x(d), w: 7 * dayW });
-      } else {
-        if (monday && n >= 1 && (n - 1) % 13 === 0) top.push({ label: `Settimane ${n}-${n + 12}`, x: x(d), w: 0 });
-        if (monday && n >= 1 && (n - 1) % 4 === 0) bottom.push({ label: `S${n}`, x: x(d), w: 0 });
+      const last = weeks[weeks.length - 1];
+      if (last && last.n === n) last.w += dayW;
+      else weeks.push({ n, x: i * dayW, w: dayW });
+    });
+    const valid = weeks.filter((w) => w.n >= 1);
+    for (const w of valid) weekLines.push(w.x);
+    if (zoom === 'giorni') {
+      for (const w of valid) top.push({ label: w.w >= 4 * dayW ? `Settimana ${w.n}` : `S${w.n}`, x: w.x, w: w.w });
+      days.forEach((_d, i) => {
+        if (i0 + i >= 0) bottom.push({ label: String(i0 + i + 1), x: i * dayW, w: dayW });
+      });
+    } else if (zoom === 'settimane') {
+      for (const w of valid) {
+        if ((w.n - 1) % 4 === 0) top.push({ label: `Settimane ${w.n}-${w.n + 3}`, x: w.x, w: 0 });
+        bottom.push({ label: `S${w.n}`, x: w.x, w: w.w });
+      }
+    } else {
+      for (const w of valid) {
+        if ((w.n - 1) % 13 === 0) top.push({ label: `Settimane ${w.n}-${w.n + 12}`, x: w.x, w: 0 });
+        if ((w.n - 1) % 4 === 0) bottom.push({ label: `S${w.n}`, x: w.x, w: 0 });
       }
     }
   } else if (zoom === 'giorni') {
@@ -113,7 +132,11 @@ export function Gantt({ project, sched, rows, selected, zoom, showCritical, show
           </marker>
         </defs>
         {/* Giorni non lavorativi */}
+        {weekLines.map((wx) => (
+          <line key={`w${wx}`} x1={wx} x2={wx} y1={0} y2={height} stroke="var(--grid)" />
+        ))}
         {dayW >= 2 &&
+          !relative &&
           days.map((d) =>
             cal.isWorkingDay(d) ? null : <rect key={d} x={x(d)} y={0} width={dayW} height={height} fill="var(--nonworking)" />,
           )}
