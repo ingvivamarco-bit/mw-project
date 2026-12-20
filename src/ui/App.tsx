@@ -24,12 +24,12 @@ import {
   unlinkTasks,
   type Task,
 } from '../engine';
-import { downloadProject, fileBaseName, readProjectFile, saveTextFile, stripFileName, useProjectStore } from './store';
+import { downloadProject, fileBaseName, folderOf, loadOpenedFile, pdfBaseName, readProjectFile, saveTextFile, storeOpenedFile, stripFileName, useProjectStore } from './store';
 import { TaskTable, tableWidth, layoutOf } from './TaskTable';
 import { PrintDialog, type PrintRequest } from './PrintDialog';
 import { NewProjectDialog, nextMonday } from './NewProjectDialog';
 import { CostView } from './CostView';
-import { preparePrint } from './print';
+import { pageSizeMm, preparePrint } from './print';
 import { Gantt, type Zoom } from './Gantt';
 import { ResourceSheet } from './ResourceSheet';
 import { ResourceUsage } from './ResourceUsage';
@@ -37,6 +37,18 @@ import { TaskInfoDialog } from './TaskInfoDialog';
 import { ProjectDialog } from './ProjectDialog';
 
 type View = 'gantt' | 'risorse' | 'uso' | 'costi';
+
+/** Altezza in px del cartiglio e della legenda di stampa (nascosti a video), per il calcolo della scala. */
+function measurePrintHeader(): number {
+  const el = document.querySelector('.print-header') as HTMLElement | null;
+  if (!el) return 0;
+  const old = el.getAttribute('style');
+  el.setAttribute('style', 'display:flex; position:absolute; visibility:hidden; left:0; top:0; width:1400px');
+  const h = el.offsetHeight;
+  if (old === null) el.removeAttribute('style');
+  else el.setAttribute('style', old);
+  return h;
+}
 
 export default function App() {
   const { project, apply, undo, redo, canUndo, canRedo } = useProjectStore();
@@ -53,9 +65,25 @@ export default function App() {
   const [savedTo, setSavedTo] = useState('');
   const [notice, setNotice] = useState('');
   /** Nome (senza estensione) del file aperto o salvato, proposto in Salva ed Esporta. */
-  const [openedFile, setOpenedFile] = useState<string | null>(null);
+  const [openedFile, setOpenedFileState] = useState<string | null>(() => loadOpenedFile().name);
+  /** Cartella del file aperto o salvato (versione desktop): proposta in Salva, Esporta e Salva PDF. */
+  const [openedFolder, setOpenedFolder] = useState<string | null>(() => loadOpenedFile().folder);
+  /** Ricorda nome e, se noto, cartella del file. fullPath: percorso completo (desktop). */
+  const setOpenedFile = (name: string | null, fullPath?: string | File) => {
+    let folder = name === null ? null : openedFolder;
+    if (fullPath instanceof File) {
+      const p = window.mwDesktop?.pathForFile?.(fullPath);
+      if (p) folder = folderOf(p);
+    } else if (fullPath) folder = folderOf(fullPath) || folder;
+    setOpenedFileState(name);
+    setOpenedFolder(folder);
+    storeOpenedFile(name, folder);
+  };
   /** Azione che sostituisce il progetto aperto, in attesa di conferma. */
-  const [confirmReplace, setConfirmReplace] = useState<{ label: string; run: () => void } | null>(null);
+  const [confirmReplace, setConfirmReplace] = useState<{
+    label: string;
+    run: () => void;
+  } | null>(null);
   const askReplace = (label: string, run: () => void) => {
     if (project.tasks.length === 0) run();
     else setConfirmReplace({ label, run });
@@ -63,10 +91,16 @@ export default function App() {
   const [printDialog, setPrintDialog] = useState(false);
   const [printCompact, setPrintCompact] = useState(false);
   const [printTitleBlock, setPrintTitleBlock] = useState(true);
+  const [printLegend, setPrintLegend] = useState(true);
   const [newDialog, setNewDialog] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const xmlRef = useRef<HTMLInputElement>(null);
-  const [importReport, setImportReport] = useState<{ name: string; tasks: number; resources: number; warnings: string[] } | null>(null);
+  const [importReport, setImportReport] = useState<{
+    name: string;
+    tasks: number;
+    resources: number;
+    warnings: string[];
+  } | null>(null);
 
   // Righe visibili (i riepiloghi compressi nascondono i discendenti).
   const rows = useMemo(() => {
@@ -115,10 +149,10 @@ export default function App() {
 
   const save = async () => {
     try {
-      const path = await downloadProject(project, fileBaseName(project, openedFile));
+      const path = await downloadProject(project, fileBaseName(project, openedFile), openedFolder);
       if (path) {
         setSavedTo(path);
-        setOpenedFile(stripFileName(path));
+        setOpenedFile(stripFileName(path), path);
       }
       setFileError('');
     } catch (err) {
@@ -130,23 +164,24 @@ export default function App() {
     setPrintDialog(false);
     setPrintCompact(opts.compact);
     setPrintTitleBlock(opts.showTitleBlock);
+    setPrintLegend(opts.showLegend);
     if (JSON.stringify(opts.titleBlock) !== JSON.stringify(project.titleBlock ?? {})) apply((p) => ({ ...p, titleBlock: opts.titleBlock }));
     // Attende che la tabella sia ridisegnata con le colonne scelte prima di misurare.
     setTimeout(async () => {
       const gantt = document.querySelector('.gantt-body');
       const width = tableWidth(layoutOf(project, opts.compact, withBaseline)) + (gantt ? Number(gantt.getAttribute('width')) : 0);
-      const header = document.querySelector('.print-header') as HTMLElement | null;
       const split = document.querySelector('.split') as HTMLElement | null;
-      // Altezza del contenuto (righe e intestazioni) e spazio fisso del cartiglio, che non viene ridotto.
+      // Altezza del contenuto (righe e intestazioni) e spazio del cartiglio e della legenda, che non vengono ridotti.
       const height = split ? split.scrollHeight : 0;
-      const restore = preparePrint(opts, width, height, header && opts.showTitleBlock ? 130 : 30);
+      const restore = preparePrint(opts, width, height, measurePrintHeader() + 16);
       const done = () => {
         restore();
         setPrintCompact(false);
       };
       try {
         if (mode === 'pdf' && window.mwDesktop?.exportPdf) {
-          const path = await window.mwDesktop.exportPdf(`${fileBaseName(project, openedFile)}.pdf`);
+          const size = pageSizeMm(opts.paper, opts.orientation);
+          const path = await window.mwDesktop.exportPdf(`${pdfBaseName({ ...project, titleBlock: opts.titleBlock }, openedFile)}.pdf`, { widthMm: size.width, heightMm: size.height }, openedFolder);
           if (path) setSavedTo(path);
           done();
         } else {
@@ -168,8 +203,13 @@ export default function App() {
       setSelected(new Set());
       setCollapsed(new Set());
       setFileError('');
-      setImportReport({ name: f.name, tasks: p.tasks.length, resources: p.resources.length, warnings });
-      setOpenedFile(stripFileName(f.name));
+      setImportReport({
+        name: f.name,
+        tasks: p.tasks.length,
+        resources: p.resources.length,
+        warnings,
+      });
+      setOpenedFile(stripFileName(f.name), f);
     } catch (err) {
       setFileError((err as Error).message);
     }
@@ -178,7 +218,7 @@ export default function App() {
   const exportXml = async () => {
     try {
       const name = `${fileBaseName(project, openedFile)}.xml`;
-      const path = await saveTextFile(name, exportMSPDI(project), 'XML di Microsoft Project', 'xml', 'application/xml');
+      const path = await saveTextFile(name, exportMSPDI(project), 'XML di Microsoft Project', 'xml', 'application/xml', openedFolder);
       if (path) setSavedTo(path);
       setFileError('');
     } catch (err) {
@@ -225,7 +265,7 @@ export default function App() {
     try {
       const p = await readProjectFile(f);
       apply(() => p);
-      setOpenedFile(stripFileName(f.name));
+      setOpenedFile(stripFileName(f.name), f);
       setSelected(new Set());
       setCollapsed(new Set());
       setFileError('');
@@ -280,10 +320,7 @@ export default function App() {
             >
               Stampa
             </button>
-            <button
-              onClick={() => askReplace('Importare un file di Microsoft Project', () => xmlRef.current?.click())}
-              title="Apre un file salvato da Microsoft Project come Formato XML (*.xml)"
-            >
+            <button onClick={() => askReplace('Importare un file di Microsoft Project', () => xmlRef.current?.click())} title="Apre un file salvato da Microsoft Project come Formato XML (*.xml)">
               Importa da Project…
             </button>
             <button onClick={exportXml} title="Salva in Formato XML, apribile con Microsoft Project">
@@ -441,47 +478,71 @@ export default function App() {
         </div>
       </header>
 
-      {printTitleBlock ? (
+      {(printTitleBlock || printLegend) && (
         <div className="print-header title-block">
-          <table className="tb-table">
-            <tbody>
-              <tr>
-                <th>Codice</th>
-                <td className="tb-code">{project.titleBlock?.code || '—'}</td>
-                <th>Rev.</th>
-                <td>{project.titleBlock?.revision || '—'}</td>
-                <th>Data</th>
-                <td>{project.titleBlock?.date ? formatDateIT(project.titleBlock.date) : formatDateIT(todayISO())}</td>
-              </tr>
-              <tr>
-                <th>Titolo</th>
-                <td colSpan={3} className="tb-title">{project.titleBlock?.title || project.name}</td>
-                <th>Firma</th>
-                <td className="tb-sign">{project.titleBlock?.signature ?? ''}</td>
-              </tr>
-              <tr>
-                <th>Durata</th>
-                <td colSpan={5}>
-                  {relative
-                    ? `${sched.projectDuration} giorni lavorativi (da g1 a g${sched.projectDuration})`
-                    : `${formatDuration(sched.projectDuration)} · dal ${formatDateIT(sched.projectStart)} al ${formatDateIT(sched.projectFinish)}`}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <div className="legend">
-            <strong>Legenda</strong>
-            <span><i className="lg-bar" /> Attività</span>
-            {showCritical && <span><i className="lg-bar critical" /> Attività critica</span>}
-            <span><i className="lg-summary" /> Riepilogo</span>
-            <span><i className="lg-milestone" /> Cardine</span>
-            {withBaseline && <span><i className="lg-baseline" /> Baseline</span>}
-            {!project.view?.hideLinks && <span><i className="lg-link" /> Collegamento</span>}
-          </div>
-        </div>
-      ) : (
-        <div className="print-header">
-          <strong>{project.name}</strong>
+          {printTitleBlock && (
+            <>
+              <table className="tb-table">
+                <tbody>
+                  <tr>
+                    <th>Codice</th>
+                    <td className="tb-code">{project.titleBlock?.code || '—'}</td>
+                    <th>Rev.</th>
+                    <td>{project.titleBlock?.revision || '—'}</td>
+                    <th>Data</th>
+                    <td>{project.titleBlock?.date ? formatDateIT(project.titleBlock.date) : formatDateIT(todayISO())}</td>
+                  </tr>
+                  <tr>
+                    <th>Titolo</th>
+                    <td colSpan={3} className="tb-title">
+                      {project.titleBlock?.title || project.name}
+                    </td>
+                    <th>Firma</th>
+                    <td className="tb-sign">{project.titleBlock?.signature ?? ''}</td>
+                  </tr>
+                  <tr>
+                    <th>Durata</th>
+                    <td colSpan={5}>
+                      {relative
+                        ? `${sched.projectDuration} giorni lavorativi (da g1 a g${sched.projectDuration})`
+                        : `${formatDuration(sched.projectDuration)} · dal ${formatDateIT(sched.projectStart)} al ${formatDateIT(sched.projectFinish)}`}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </>
+          )}
+          {printLegend && (
+            <>
+              <div className="legend">
+                <strong>Legenda</strong>
+                <span>
+                  <i className="lg-bar" /> Attività
+                </span>
+                {showCritical && (
+                  <span>
+                    <i className="lg-bar critical" /> Attività critica
+                  </span>
+                )}
+                <span>
+                  <i className="lg-summary" /> Riepilogo
+                </span>
+                <span>
+                  <i className="lg-milestone" /> Cardine
+                </span>
+                {withBaseline && (
+                  <span>
+                    <i className="lg-baseline" /> Baseline
+                  </span>
+                )}
+                {!project.view?.hideLinks && (
+                  <span>
+                    <i className="lg-link" /> Collegamento
+                  </span>
+                )}
+              </div>
+            </>
+          )}
         </div>
       )}
       <div className="main">
@@ -501,7 +562,13 @@ export default function App() {
         </nav>
         {view === 'gantt' ? (
           <div className="split" onMouseDown={(e) => e.target === e.currentTarget && setSelected(new Set())}>
-            <div className="sticky-left" style={{ width: 'max-content', minWidth: tableWidth(layoutOf(project, printCompact, withBaseline)) }}>
+            <div
+              className="sticky-left"
+              style={{
+                width: 'max-content',
+                minWidth: tableWidth(layoutOf(project, printCompact, withBaseline)),
+              }}
+            >
               <TaskTable
                 project={project}
                 sched={sched}
@@ -569,8 +636,7 @@ export default function App() {
             <div className="modal-title">Importazione da Microsoft Project</div>
             <div className="tab-body" style={{ minHeight: 0 }}>
               <p>
-                Importato <strong>{importReport.name}</strong>: {importReport.tasks} attività e {importReport.resources} risorse. Con Ctrl+Z torni al progetto
-                precedente.
+                Importato <strong>{importReport.name}</strong>: {importReport.tasks} attività e {importReport.resources} risorse. Con Ctrl+Z torni al progetto precedente.
               </p>
               {importReport.warnings.length > 0 ? (
                 <>

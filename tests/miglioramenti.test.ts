@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatRelativeDay, importMSPDI, parseRelativeDay, safeFileName } from '../src/engine';
-import { cssString, pageRule, printZoom, printableWidthPx } from '../src/ui/print';
-import { stripFileName } from '../src/ui/store';
+import { cssString, pageRule, pageSizeMm, printZoom, printableWidthPx } from '../src/ui/print';
+import { folderOf, pdfBaseName, stripFileName } from '../src/ui/store';
 
 describe('Giorni relativi (cronoprogrammi senza date)', () => {
   it('formatta e legge gN', () => {
@@ -25,6 +25,14 @@ describe('Nomi dei file', () => {
     expect(stripFileName('C:\\Lavori\\LEX0003-PRV-CRONOPROG-XX-PR-H-C00001.xml')).toBe('LEX0003-PRV-CRONOPROG-XX-PR-H-C00001');
     expect(stripFileName('/home/a/prova.mwp.json')).toBe('prova');
     expect(stripFileName('prova.pdf')).toBe('prova');
+    expect(folderOf('Z:\\VTS\\08_Sicurezza_CSP\\LEX.mwp.json')).toBe('Z:\\VTS\\08_Sicurezza_CSP');
+    expect(folderOf('prova.json')).toBe('');
+  });
+  it('il PDF prende il nome dal codice elaborato', async () => {
+    const { sampleProject } = await import('../src/engine');
+    const p = { ...sampleProject(), titleBlock: { code: 'LEX0003-PRV-CRONOPROG-XX-PR-H-C00001', title: 'Cronoprogramma' } };
+    expect(pdfBaseName(p, 'altro')).toBe('LEX0003-PRV-CRONOPROG-XX-PR-H-C00001');
+    expect(pdfBaseName(sampleProject(), 'altro')).toBe('altro');
   });
 });
 
@@ -32,7 +40,12 @@ describe('Stampa da tavola', () => {
   it('formati A1-A4 e numeri di pagina', () => {
     expect(printableWidthPx('A1')).toBeGreaterThan(printableWidthPx('A3'));
     const rule = pageRule({ paper: 'A1', fitWidth: true, footer: 'LEX0003 · Titolo "x" · Rev. 01' });
-    expect(rule).toContain('size: A1 landscape');
+    // Formato in mm: Chromium non riconosce "A1" e userebbe Letter.
+    expect(rule).toContain('size: 841mm 594mm');
+    expect(pageRule({ paper: 'A0', fitWidth: true })).toContain('size: 1189mm 841mm');
+    expect(pageRule({ paper: 'A3', orientation: 'portrait', fitWidth: true })).toContain('size: 297mm 420mm');
+    expect(pageRule({ paper: 'A1', fitWidth: true, pageNumbers: false })).not.toContain('counter(page)');
+    expect(pageSizeMm('A1')).toEqual({ width: 841, height: 594 });
     expect(rule).toContain('counter(page)');
     expect(rule).toContain('counter(pages)');
     expect(rule).toContain('\\"x\\"');
